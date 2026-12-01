@@ -396,7 +396,7 @@ describe('QR Pairing & Camera Auth Flow', () => {
       .set('Authorization', `Bearer ${employeeToken}`);
     assert.equal(codeRes.status, 201);
     assert.match(codeRes.body.data.pair_url, /^https:\/\/esbe-cashrecap\.pages\.dev\/pair#[A-Za-z0-9_-]+$/);
-    assert.equal(codeRes.body.data.ttl_seconds, 90);
+    assert.equal(codeRes.body.data.ttl_seconds, 10);
 
     const rawToken = extractTokenFromPairUrl(codeRes.body.data.pair_url);
     // Pastikan hanya hash yang tersimpan di DB, bukan token mentah

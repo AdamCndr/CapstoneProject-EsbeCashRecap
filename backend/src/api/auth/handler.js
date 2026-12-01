@@ -24,6 +24,7 @@ class AuthHandler {
     try {
       const { username, password } = this._validator.validateLoginPayload(req.body);
       const user = await this._service.verifyUserCredential(username, password);
+      await this._service.ensureActiveShiftSession?.(user.id);
       const accessToken = this._tokenManager.generateAccessToken(user);
 
       return res.status(200).json({
