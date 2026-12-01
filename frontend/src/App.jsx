@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, useCallback } from 'react';
+import { Navigate, Route, Routes } from 'react-router-dom';
 import './App.css';
 import './components/Scrollbar.css';
 import { INITIAL_MOCK_TRANSACTIONS } from './data/mockData';
@@ -13,8 +14,12 @@ import OcrConfirmationPage from './pages/OcrConfirmationPage';
 import UploadProofPage from './pages/UploadProofPage';
 import HistoryPage from './pages/HistoryPage';
 import UserManagementPage from './pages/UserManagementPage';
+import PairPage from './pages/PairPage';
+import CameraPage from './pages/CameraPage';
+import PairInfoPage from './pages/PairInfoPage';
 import { btnPrimary, card } from './lib/ui';
 import { getMeRequest, getStoredToken, setStoredToken } from './services/api';
+import { getCameraToken } from './services/pairingApi';
 
 // ── Transisi halaman ──────────────────────────────────────────────────────────
 const PAGE_EXIT_MS = 240; // samakan dengan durasi .page-leaving di App.css
@@ -24,7 +29,7 @@ const prefersReducedMotion = () =>
   typeof window !== 'undefined' &&
   !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-export default function App() {
+function MainApp() {
   // 1. Autentikasi Pengguna (Tersimpan di localStorage agar tidak kembali ke login saat reload)
   const [currentUser, setCurrentUser] = useState(() => {
     try {
@@ -436,5 +441,31 @@ export default function App() {
         />
       )}
     </>
+  );
+}
+
+// Penjaga route /kamera: jika camera_token belum ada, arahkan ke /pair-info
+function RequireCameraToken({ children }) {
+  if (!getCameraToken()) {
+    return <Navigate to="/pair-info" replace />;
+  }
+  return children;
+}
+
+export default function App() {
+  return (
+    <Routes>
+      <Route path="/pair" element={<PairPage />} />
+      <Route
+        path="/kamera"
+        element={
+          <RequireCameraToken>
+            <CameraPage />
+          </RequireCameraToken>
+        }
+      />
+      <Route path="/pair-info" element={<PairInfoPage />} />
+      <Route path="*" element={<MainApp />} />
+    </Routes>
   );
 }

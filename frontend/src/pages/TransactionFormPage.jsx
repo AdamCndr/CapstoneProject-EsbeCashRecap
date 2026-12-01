@@ -24,6 +24,7 @@ import { useMouseGlow } from '../hooks/useMouseGlow';
 import { useSmoothResize } from '../hooks/useSmoothResize';
 import { usePageReveal } from '../lib/motion';
 import DateField from '../components/ui/DateField';
+import PairPhonePanel from '../components/PairPhonePanel';
 import {
   field,
   ico,
@@ -1361,6 +1362,9 @@ export default function TransactionFormPage({
               </div>
             )}
           </section>
+
+          {/* Panel Pairing QR untuk menghubungkan kamera HP */}
+          <PairPhonePanel isShiftActive={Boolean(currentShift)} />
 
           <section className="card flex flex-col justify-between" style={reveal(3)}>
             <div>
