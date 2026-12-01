@@ -7,3 +7,11 @@ Thumbs.db
 .env.local
 .env.*.local
 !.env.example
+
+# AI OCR - Environment, Kredensial & Data Sensitif
+ai_ocr/.env
+ai_ocr/venv/
+ai_ocr/**/__pycache__/
+ai_ocr/data/sampel_struk/
+ai_ocr/data/output/sampel_struk_clean/
+ai_ocr/data/raw_csv/
