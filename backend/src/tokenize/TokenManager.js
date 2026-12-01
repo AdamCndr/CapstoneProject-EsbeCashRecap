@@ -3,12 +3,11 @@ import config from '../core/config.js';
 import AuthenticationError from '../exceptions/AuthenticationError.js';
 
 /**
- * Mengelola pembuatan dan verifikasi access token JWT menggunakan jsonwebtoken (jose-compat).
- * Menggantikan @hapi/jwt agar kompatibel dengan Express + Vercel Serverless.
+ * Mengelola pembuatan dan verifikasi access token JWT (user & camera device).
  */
 const TokenManager = {
   /**
-   * Menghasilkan JWT access token dengan masa berlaku sesuai JWT_EXPIRE_MINUTES.
+   * Menghasilkan JWT access token pengguna dengan masa berlaku JWT_EXPIRE_MINUTES.
    *
    * @param {{ id: number, username: string, role: string, full_name?: string }} payload
    * @returns {string} Signed JWT access token.
@@ -17,6 +16,25 @@ const TokenManager = {
     return jwt.sign(payload, config.jwt.secret, {
       expiresIn: config.jwt.expireMinutes * 60, // detik
     });
+  },
+
+  /**
+   * Menghasilkan JWT kamera terbatas (berlaku 12 jam) untuk HP yang terpairing ke shift_session.
+   *
+   * @param {{ sub: string, sid: string, eid: number }} payload
+   * @returns {string}
+   */
+  generateCameraToken({ sub, sid, eid }) {
+    return jwt.sign(
+      {
+        kind: 'camera',
+        sub,
+        sid,
+        eid,
+      },
+      config.jwt.secret,
+      { expiresIn: '12h' },
+    );
   },
 
   /**
@@ -34,6 +52,33 @@ const TokenManager = {
         'INVALID_TOKEN',
       );
     }
+  },
+
+  /**
+   * Memverifikasi token kamera (wajib kind === 'camera').
+   *
+   * @param {string} cameraToken
+   * @returns {{ kind: 'camera', sub: string, sid: string, eid: number }}
+   */
+  verifyCameraToken(cameraToken) {
+    let decoded;
+    try {
+      decoded = jwt.verify(cameraToken, config.jwt.secret);
+    } catch {
+      throw new AuthenticationError(
+        'Sesi kamera tidak valid atau sudah berakhir',
+        'CAMERA_SESSION_ENDED',
+      );
+    }
+
+    if (!decoded || decoded.kind !== 'camera' || !decoded.sub || !decoded.sid || !decoded.eid) {
+      throw new AuthenticationError(
+        'Sesi kamera tidak valid atau sudah berakhir',
+        'CAMERA_SESSION_ENDED',
+      );
+    }
+
+    return decoded;
   },
 };
 

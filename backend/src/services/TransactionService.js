@@ -2,6 +2,7 @@ import { pool, query as defaultQuery } from '../core/database.js';
 import InvariantError from '../exceptions/InvariantError.js';
 import NotFoundError from '../exceptions/NotFoundError.js';
 import AuthorizationError from '../exceptions/AuthorizationError.js';
+import DuplicateCheckService from './DuplicateCheckService.js';
 
 /**
  * Service transaksi — semua operasi CRUD ke tabel `transaction`
@@ -11,11 +12,13 @@ import AuthorizationError from '../exceptions/AuthorizationError.js';
  */
 class TransactionService {
   /**
-   * @param {{ pool?: import('pg').Pool, query?: Function }} [deps]
+   * @param {{ pool?: import('pg').Pool, query?: Function, duplicateCheckService?: DuplicateCheckService }} [deps]
    */
-  constructor({ pool: injectedPool, query } = {}) {
+  constructor({ pool: injectedPool, query, duplicateCheckService } = {}) {
     this._pool = injectedPool || pool;
     this._query = query || defaultQuery;
+    this._duplicateCheckService =
+      duplicateCheckService || new DuplicateCheckService({ query: this._query });
   }
 
   /* ================================================================
@@ -106,6 +109,84 @@ class TransactionService {
   }
 
   /**
+   * Memastikan payment_proof_id valid dan mengambil hash-nya untuk deteksi duplikat.
+   */
+  async _resolvePaymentProof(client, proofId) {
+    const result = await client.query(
+      'SELECT proof_id, sha256_hash FROM payment_proofs WHERE proof_id = $1 LIMIT 1',
+      [proofId],
+    );
+    if (result.rowCount === 0) {
+      throw new NotFoundError(
+        `Bukti pembayaran dengan ID ${proofId} tidak ditemukan`,
+        'NOT_FOUND',
+      );
+    }
+
+    const row = { ...result.rows[0] };
+    const hasPhash = await this._duplicateCheckService._hasImagePhashColumn((sql, params) =>
+      client.query(sql, params),
+    );
+    if (hasPhash) {
+      const phashRes = await client.query(
+        'SELECT image_phash FROM payment_proofs WHERE proof_id = $1 LIMIT 1',
+        [proofId],
+      );
+      row.image_phash = phashRes.rows?.[0]?.image_phash || null;
+    }
+    return row;
+  }
+
+  /**
+   * Menggabungkan match deteksi duplikat dari DB dan dari payload (jika dikirim klien).
+   */
+  _mergeDuplicateMatches(detectedMatches = [], payloadMatches = []) {
+    const map = new Map();
+    for (const m of detectedMatches) {
+      map.set(Number(m.matched_transaction_id), m);
+    }
+    for (const m of payloadMatches || []) {
+      const trxId = Number(m.matched_transaction_id);
+      if (!Number.isFinite(trxId) || map.has(trxId)) continue;
+      map.set(trxId, {
+        matched_transaction_id: trxId,
+        match_method: m.match_method,
+        similarity_score: m.similarity_score ?? null,
+      });
+    }
+    return Array.from(map.values());
+  }
+
+  /**
+   * Menyimpan catatan indikasi duplikat ke tabel `duplicate_checks`.
+   */
+  async _insertDuplicateChecks(client, { proofId, matches }) {
+    if (!matches || matches.length === 0) {
+      await client.query(
+        `INSERT INTO duplicate_checks
+           (proof_id, matched_transaction_id, match_method, similarity_score, review_status)
+         VALUES ($1, NULL, 'manual_flag', NULL, 'pending')`,
+        [proofId || null],
+      );
+      return;
+    }
+
+    for (const match of matches) {
+      await client.query(
+        `INSERT INTO duplicate_checks
+           (proof_id, matched_transaction_id, match_method, similarity_score, review_status)
+         VALUES ($1, $2, $3, $4, 'pending')`,
+        [
+          proofId || null,
+          match.matched_transaction_id,
+          match.match_method,
+          match.similarity_score ?? null,
+        ],
+      );
+    }
+  }
+
+  /**
    * Cek idempotency — transaksi dengan idempotency_key yang sama sudah ada?
    * Kalau sudah ada, kembalikan transaksi yang sudah tersimpan.
    */
@@ -192,9 +273,34 @@ class TransactionService {
         ? await this._resolveCategoryId(client, payload.category_id)
         : null;
 
+      let proofRow = null;
+      if (payload.payment_proof_id) {
+        proofRow = await this._resolvePaymentProof(client, payload.payment_proof_id);
+      }
+
+      const externalTrxId = payload.external_trx_id || payload.transaction_reference || null;
       const trxDate = payload.transaction_date || payload.trx_date || new Date().toISOString().slice(0, 10);
       const trxTime = payload.transaction_time || new Date().toTimeString().slice(0, 8);
-      const trxStatus = 'terkonfirmasi';
+
+      const clientQueryFn = (sql, params) => client.query(sql, params);
+      const detectedMatches =
+        payload.payment_method !== 'tunai'
+          ? await this._duplicateCheckService.findDuplicates({
+              sha256Hash: proofRow?.sha256_hash || null,
+              imagePhash: proofRow?.image_phash || null,
+              transactionReference: externalTrxId,
+              amount: payload.amount,
+              paymentMethod: payload.payment_method,
+              transactionDate: trxDate,
+              transactionTime: trxTime,
+              excludeProofId: payload.payment_proof_id || null,
+              queryFn: clientQueryFn,
+            })
+          : [];
+
+      const mergedMatches = this._mergeDuplicateMatches(detectedMatches, payload.duplicate_matches);
+      const isDuplicate = Boolean(payload.is_duplicate) || mergedMatches.length > 0;
+      const trxStatus = isDuplicate ? 'perlu_ditinjau' : 'terkonfirmasi';
 
       const insertResult = await client.query(
         `INSERT INTO transaction
@@ -219,13 +325,20 @@ class TransactionService {
           trxTime,
           trxStatus,
           payload.notes || null,
-          payload.external_trx_id || null,
-          payload.is_duplicate || false,
+          externalTrxId,
+          isDuplicate,
           payload.idempotency_key || null,
         ],
       );
 
       const transaction = this._normalizeRow(insertResult.rows[0]);
+
+      if (isDuplicate) {
+        await this._insertDuplicateChecks(client, {
+          proofId: payload.payment_proof_id || null,
+          matches: mergedMatches,
+        });
+      }
 
       // Audit log — aksi CREATE
       await this._writeAuditLog(client, {
@@ -240,6 +353,7 @@ class TransactionService {
           payment_method: payload.payment_method,
           shift: payload.shift,
           transaction_status: trxStatus,
+          is_duplicate: isDuplicate,
         },
       });
 
@@ -548,6 +662,28 @@ class TransactionService {
 
       const updateResult = await client.query(updateSql, setValues);
       const updated = this._normalizeRow(updateResult.rows[0]);
+
+      // Sinkronkan status tinjauan di tabel duplicate_checks bila owner menyetujui/menolak
+      if (oldRow.payment_proof_id && (payload.transaction_status !== undefined || payload.is_duplicate !== undefined)) {
+        const finalStatus = updated.transaction_status;
+        let reviewStatus = null;
+        if (['terkonfirmasi', 'completed'].includes(finalStatus) && updated.is_duplicate === false) {
+          reviewStatus = 'approved';
+        } else if (['ditolak', 'cancelled'].includes(finalStatus)) {
+          reviewStatus = 'rejected';
+        }
+
+        if (reviewStatus) {
+          await client.query(
+            `UPDATE duplicate_checks
+             SET review_status = $1,
+                 review_by = $2,
+                 reviewed_at = CURRENT_TIMESTAMP
+             WHERE proof_id = $3 AND review_status = 'pending'`,
+            [reviewStatus, user.id, oldRow.payment_proof_id],
+          );
+        }
+      }
 
       // Audit log — aksi UPDATE
       await this._writeAuditLog(client, {

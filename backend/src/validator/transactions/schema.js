@@ -5,7 +5,8 @@ import Joi from 'joi';
  * ================================================================ */
 
 /**
- * Schema metadata POST /transactions/extract (mock, sudah ada sebelumnya).
+ * Schema metadata POST /transactions/extract.
+ * mock_scenario bersifat opsional; bila tidak dikirim, backend memanggil layanan AI OCR nyata.
  */
 export const ExtractTransactionMetadataSchema = Joi.object({
   shift: Joi.string().valid('pagi', 'siang').optional().messages({
@@ -16,7 +17,7 @@ export const ExtractTransactionMetadataSchema = Joi.object({
   }),
   mock_scenario: Joi.string()
     .valid('success', 'duplicate', 'partial', 'ai_fallback')
-    .default('success')
+    .optional()
     .messages({
       'any.only': 'mock_scenario harus bernilai success, duplicate, partial, atau ai_fallback',
     }),
@@ -143,8 +144,11 @@ export const ConfirmTransactionSchema = Joi.object({
   notes: Joi.string().trim().max(1000).optional().allow('', null).messages({
     'string.max': 'Catatan maksimal 1000 karakter',
   }),
-  external_trx_id: Joi.string().trim().max(100).optional().allow(null).messages({
+  external_trx_id: Joi.string().trim().max(100).optional().allow('', null).messages({
     'string.max': 'External transaction ID maksimal 100 karakter',
+  }),
+  transaction_reference: Joi.string().trim().max(100).optional().allow('', null).messages({
+    'string.max': 'Referensi transaksi maksimal 100 karakter',
   }),
   payment_proof_id: Joi.number().integer().positive().optional().allow(null).messages({
     'number.base': 'ID bukti pembayaran harus berupa angka',
@@ -157,6 +161,15 @@ export const ConfirmTransactionSchema = Joi.object({
   is_duplicate: Joi.boolean().optional().default(false).messages({
     'boolean.base': 'is_duplicate harus berupa boolean (true/false)',
   }),
+  duplicate_matches: Joi.array()
+    .items(
+      Joi.object({
+        matched_transaction_id: Joi.number().integer().positive().required(),
+        match_method: Joi.string().max(50).required(),
+        similarity_score: Joi.number().min(0).max(100).optional().allow(null),
+      }),
+    )
+    .optional(),
   idempotency_key: Joi.string().trim().max(255).optional().messages({
     'string.max': 'Idempotency key maksimal 255 karakter',
   }),

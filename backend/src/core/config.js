@@ -57,6 +57,11 @@ const config = {
     maxRetries: 1,
     retryOnStatuses: [503, 504],
   },
+  supabase: {
+    url: process.env.SUPABASE_URL || '',
+    serviceKey: process.env.SUPABASE_SERVICE_KEY || '',
+    bucket: process.env.SUPABASE_BUCKET || 'payment-proofs',
+  },
 };
 
 export default config;

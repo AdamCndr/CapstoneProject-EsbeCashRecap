@@ -12,6 +12,9 @@ import { createTransactionsRouter } from './api/transactions/index.js';
 import { createRecapRouter } from './api/recap/index.js';
 import { createDashboardRouter } from './api/dashboard/index.js';
 import { createUsersRouter } from './api/users/index.js';
+import { createPairingRouter } from './api/pairing/index.js';
+import { createCameraRouter } from './api/camera/index.js';
+import { createCapturesRouter } from './api/captures/index.js';
 
 /**
  * Membangun payload error terstandar sesuai spesifikasi API Esbe.
@@ -27,6 +30,11 @@ function buildErrorPayload(code, message, details = {}) {
  */
 export function createApp({
   transactionService,
+  extractionService,
+  pairingService,
+  captureService,
+  requireCameraMiddleware,
+  claimRateLimiter,
   rateLimiterOptions,
   corsOrigins = config.server.corsOrigins,
 } = {}) {
@@ -73,10 +81,28 @@ export function createApp({
     ? { loginRateLimiter: createLoginRateLimiter(rateLimiterOptions) }
     : undefined;
   app.use('/auth', createAuthRouter(authRouterOptions));
-  app.use('/transactions', createTransactionsRouter(transactionService ? { service: transactionService } : undefined));
+  const transactionRouterOptions = {};
+  if (transactionService) transactionRouterOptions.service = transactionService;
+  if (extractionService) transactionRouterOptions.extractionService = extractionService;
+  app.use('/transactions', createTransactionsRouter(transactionRouterOptions));
   app.use('/recap', createRecapRouter());
   app.use('/dashboard', createDashboardRouter());
   app.use('/users', createUsersRouter());
+
+  const pairingRouterOptions = {};
+  if (pairingService) pairingRouterOptions.service = pairingService;
+  if (claimRateLimiter) pairingRouterOptions.claimRateLimiter = claimRateLimiter;
+  app.use('/pairing', createPairingRouter(pairingRouterOptions));
+
+  const cameraRouterOptions = {};
+  if (captureService) cameraRouterOptions.service = captureService;
+  if (requireCameraMiddleware) cameraRouterOptions.requireCamera = requireCameraMiddleware;
+  app.use('/camera', createCameraRouter(cameraRouterOptions));
+
+  const capturesRouterOptions = {};
+  if (captureService) capturesRouterOptions.service = captureService;
+  if (requireCameraMiddleware) capturesRouterOptions.requireCamera = requireCameraMiddleware;
+  app.use('/captures', createCapturesRouter(capturesRouterOptions));
 
   // ── 404 handler ────────────────────────────────────────────────────────────
   app.use((req, res) => {
