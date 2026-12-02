@@ -183,7 +183,7 @@ export default function UploadProofPage({ transactions, onUpdateProof, onNavigat
 
   const stats = useMemo(() => {
     const total = transactions.length;
-    const missing = transactions.filter((t) => !t.proofUrl);
+    const missing = transactions.filter((t) => !(t.proofUrl || t.hasProof || t.paymentProofId));
     const withProof = total - missing.length;
     const keluarCount = transactions.filter((t) => t.type === 'pengeluaran').length;
     return {
@@ -385,7 +385,7 @@ export default function UploadProofPage({ transactions, onUpdateProof, onNavigat
               hint="Pilih transaksi, lalu unggah foto nota atau struk"
               right={
                 selectedTrx ? (
-                  <span className="tag h-fit">{selectedTrx.proofUrl ? 'Sudah ada bukti' : 'Belum ada bukti'}</span>
+                  <span className="tag h-fit">{(selectedTrx.proofUrl || selectedTrx.hasProof || selectedTrx.paymentProofId) ? 'Sudah ada bukti' : 'Belum ada bukti'}</span>
                 ) : null
               }
             />

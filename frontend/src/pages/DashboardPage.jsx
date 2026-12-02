@@ -87,8 +87,8 @@ const DETAIL_COLUMNS = [
   {
     key: 'bukti',
     label: 'Bukti',
-    text: (t) => (t.proofUrl ? 'Terlampir' : 'Tanpa nota'),
-    sort: (t) => (t.proofUrl ? 'Terlampir' : 'Tanpa nota'),
+    text: (t) => ((t.proofUrl || t.hasProof || t.paymentProofId) ? 'Terlampir' : 'Tanpa nota'),
+    sort: (t) => ((t.proofUrl || t.hasProof || t.paymentProofId) ? 'Terlampir' : 'Tanpa nota'),
   },
   {
     key: 'nominal',
@@ -900,7 +900,7 @@ function MobileTxList({ rows, sort, setSort, columnFilters, setColumnFilters, co
                   <MethodIcon className="-mt-0.5 mr-1 inline h-3.5 w-3.5 text-[var(--royal-600)]" aria-hidden="true" />
                   {x.paymentMethod}
                 </span>
-                <span className={x.proofUrl ? 'text-[var(--cash-in)]' : ''}>{x.proofUrl ? 'Terlampir' : 'Tanpa nota'}</span>
+                <span className={(x.proofUrl || x.hasProof || x.paymentProofId) ? 'text-[var(--cash-in)]' : ''}>{(x.proofUrl || x.hasProof || x.paymentProofId) ? 'Terlampir' : 'Tanpa nota'}</span>
               </div>
             </li>
           );
@@ -912,13 +912,14 @@ function MobileTxList({ rows, sort, setSort, columnFilters, setColumnFilters, co
 
 export default function DashboardPage({
   transactions = [],
+  dashboardSummary = null,
   currentUser,
   searchQuery = '',
   selectedDate: controlledDate,
   onDateChange,
   onNavigate
 }) {
-  const [uncontrolledDate, setUncontrolledDate] = useState('2026-11-20');
+  const [uncontrolledDate, setUncontrolledDate] = useState(() => new Date().toLocaleDateString('sv-SE'));
   const selectedDate = controlledDate !== undefined ? controlledDate : uncontrolledDate;
   const setSelectedDate = onDateChange || setUncontrolledDate;
   const [selectedShift, setSelectedShift] = useState('semua'); // 'semua' | 'pagi' | 'siang'
@@ -1114,33 +1115,45 @@ export default function DashboardPage({
     );
   };
 
+  const useBackendSummary = Boolean(
+    dashboardSummary &&
+    selectedDate &&
+    dashboardSummary.date === selectedDate &&
+    selectedShift === 'semua'
+  );
+
   // Kalkulasi Keuangan
   const masuk = useMemo(() => filtered.filter((t) => t.type === 'pemasukan'), [filtered]);
   const keluar = useMemo(() => filtered.filter((t) => t.type === 'pengeluaran'), [filtered]);
 
-  const totalMasuk = useMemo(() => masuk.reduce((s, x) => s + Number(x.amount || 0), 0), [masuk]);
-  const totalKeluar = useMemo(() => keluar.reduce((s, x) => s + Number(x.amount || 0), 0), [keluar]);
-  const totalBersih = totalMasuk - totalKeluar;
+  const localTotalMasuk = useMemo(() => masuk.reduce((s, x) => s + Number(x.amount || 0), 0), [masuk]);
+  const localTotalKeluar = useMemo(() => keluar.reduce((s, x) => s + Number(x.amount || 0), 0), [keluar]);
+  const totalMasuk = useBackendSummary ? Number(dashboardSummary.total_hari_ini?.pemasukan ?? localTotalMasuk) : localTotalMasuk;
+  const totalKeluar = useBackendSummary ? Number(dashboardSummary.total_hari_ini?.pengeluaran ?? localTotalKeluar) : localTotalKeluar;
+  const totalBersih = useBackendSummary ? Number(dashboardSummary.total_hari_ini?.total ?? (totalMasuk - totalKeluar)) : (totalMasuk - totalKeluar);
 
   // Breakdown Metode Pembayaran
-  const tunaiVal = useMemo(
+  const localTunaiVal = useMemo(
     () => masuk.filter((x) => (x.paymentMethod || '').toLowerCase() === 'tunai').reduce((s, x) => s + Number(x.amount || 0), 0),
     [masuk]
   );
-  const qrisVal = useMemo(
+  const localQrisVal = useMemo(
     () => masuk.filter((x) => (x.paymentMethod || '').toLowerCase() === 'qris').reduce((s, x) => s + Number(x.amount || 0), 0),
     [masuk]
   );
-  const transferVal = useMemo(
+  const localTransferVal = useMemo(
     () => masuk.filter((x) => (x.paymentMethod || '').toLowerCase() === 'transfer').reduce((s, x) => s + Number(x.amount || 0), 0),
     [masuk]
   );
+  const tunaiVal = useBackendSummary ? Number(dashboardSummary.per_metode?.tunai?.pemasukan ?? localTunaiVal) : localTunaiVal;
+  const qrisVal = useBackendSummary ? Number(dashboardSummary.per_metode?.qris?.pemasukan ?? localQrisVal) : localQrisVal;
+  const transferVal = useBackendSummary ? Number(dashboardSummary.per_metode?.transfer?.pemasukan ?? localTransferVal) : localTransferVal;
 
   const pctTunai = totalMasuk > 0 ? Math.round((tunaiVal / totalMasuk) * 100) : 0;
   const pctNonTunai = totalMasuk > 0 ? 100 - pctTunai : 0;
 
   // Kelengkapan Bukti Nota
-  const bkCount = filtered.filter((x) => !!x.proofUrl).length;
+  const bkCount = filtered.filter((x) => Boolean(x.proofUrl || x.hasProof || x.paymentProofId)).length;
   const nbCount = filtered.length - bkCount;
   const pctNota = filtered.length > 0 ? Math.round((bkCount / filtered.length) * 100) : 0;
   const pctKeluar = totalMasuk > 0 ? Math.min(100, Math.round((totalKeluar / totalMasuk) * 100)) : 0;
@@ -1152,6 +1165,13 @@ export default function DashboardPage({
     const d = new Date(selectedDate + 'T00:00:00');
     d.setDate(d.getDate() - 1);
     const ds = d.toLocaleDateString('en-CA');
+    if (useBackendSummary && Array.isArray(dashboardSummary?.ringkasan_7_hari)) {
+      const prevDay = dashboardSummary.ringkasan_7_hari.find((r) => r.date === ds);
+      if (prevDay && Number(prevDay.transaction_count) > 0) {
+        return Number(prevDay.total || 0);
+      }
+      if (prevDay) return null;
+    }
     const list = transactions.filter(
       (t) => t.date === ds && (selectedShift === 'semua' || t.shift === selectedShift)
     );
@@ -1160,15 +1180,24 @@ export default function DashboardPage({
       (s, t) => s + (t.type === 'pemasukan' ? 1 : t.type === 'pengeluaran' ? -1 : 0) * Number(t.amount || 0),
       0
     );
-  }, [transactions, selectedDate, selectedShift]);
+  }, [transactions, selectedDate, selectedShift, useBackendSummary, dashboardSummary]);
   const delta = prevBersih === null ? null : totalBersih - prevBersih;
   const deltaPct = delta === null || !prevBersih ? null : Math.round((Math.abs(delta) / Math.abs(prevBersih)) * 100);
 
   // Rekap Shift (Pagi & Siang)
-  const shiftPagiMasuk = onDate.filter((t) => t.shift === 'pagi' && t.type === 'pemasukan').reduce((s, x) => s + Number(x.amount || 0), 0);
-  const shiftPagiKeluar = onDate.filter((t) => t.shift === 'pagi' && t.type === 'pengeluaran').reduce((s, x) => s + Number(x.amount || 0), 0);
-  const shiftSiangMasuk = onDate.filter((t) => t.shift === 'siang' && t.type === 'pemasukan').reduce((s, x) => s + Number(x.amount || 0), 0);
-  const shiftSiangKeluar = onDate.filter((t) => t.shift === 'siang' && t.type === 'pengeluaran').reduce((s, x) => s + Number(x.amount || 0), 0);
+  const useBackendShift = Boolean(dashboardSummary && selectedDate && dashboardSummary.date === selectedDate);
+  const shiftPagiMasuk = useBackendShift
+    ? Number(dashboardSummary.per_shift?.pagi?.pemasukan ?? 0)
+    : onDate.filter((t) => t.shift === 'pagi' && t.type === 'pemasukan').reduce((s, x) => s + Number(x.amount || 0), 0);
+  const shiftPagiKeluar = useBackendShift
+    ? Number(dashboardSummary.per_shift?.pagi?.pengeluaran ?? 0)
+    : onDate.filter((t) => t.shift === 'pagi' && t.type === 'pengeluaran').reduce((s, x) => s + Number(x.amount || 0), 0);
+  const shiftSiangMasuk = useBackendShift
+    ? Number(dashboardSummary.per_shift?.siang?.pemasukan ?? 0)
+    : onDate.filter((t) => t.shift === 'siang' && t.type === 'pemasukan').reduce((s, x) => s + Number(x.amount || 0), 0);
+  const shiftSiangKeluar = useBackendShift
+    ? Number(dashboardSummary.per_shift?.siang?.pengeluaran ?? 0)
+    : onDate.filter((t) => t.shift === 'siang' && t.type === 'pengeluaran').reduce((s, x) => s + Number(x.amount || 0), 0);
 
   // Pemasukan per metode
   const methodRows = [
@@ -1202,7 +1231,7 @@ export default function DashboardPage({
 
   // Transaksi tanpa nota, nominal terbesar dulu
   const tanpaNota = filtered
-    .filter((t) => !t.proofUrl)
+    .filter((t) => !(t.proofUrl || t.hasProof || t.paymentProofId))
     .sort((a, b) => Number(b.amount || 0) - Number(a.amount || 0));
 
   // Cumulative Line Chart Data
@@ -2111,8 +2140,8 @@ export default function DashboardPage({
                           <MethodIcon className="inline w-3.5 h-3.5 mr-1 -mt-0.5 text-[var(--royal-600)]" />
                           {x.paymentMethod}
                         </td>
-                        <td className={`whitespace-nowrap text-xs ${x.proofUrl ? 'text-[var(--cash-in)]' : 'text-[var(--text-muted)]'}`}>
-                          {x.proofUrl ? 'Terlampir' : 'Tanpa nota'}
+                        <td className={`whitespace-nowrap text-xs ${(x.proofUrl || x.hasProof || x.paymentProofId) ? 'text-[var(--cash-in)]' : 'text-[var(--text-muted)]'}`}>
+                          {(x.proofUrl || x.hasProof || x.paymentProofId) ? 'Terlampir' : 'Tanpa nota'}
                         </td>
                         <td
                           className={`text-right font-semibold whitespace-nowrap tabular-nums ${isExp ? 'text-[var(--cash-out)]' : 'text-[var(--text-main)]'

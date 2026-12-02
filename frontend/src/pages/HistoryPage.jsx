@@ -167,8 +167,8 @@ const COLUMNS = [
     key: 'bukti',
     label: 'Bukti',
     align: 'center',
-    text: (t) => (t.proofUrl ? 'Terlampir' : 'Tanpa nota'),
-    sort: (t) => (t.proofUrl ? 'Terlampir' : 'Tanpa nota')
+    text: (t) => ((t.proofUrl || t.hasProof || t.paymentProofId) ? 'Terlampir' : 'Tanpa nota'),
+    sort: (t) => ((t.proofUrl || t.hasProof || t.paymentProofId) ? 'Terlampir' : 'Tanpa nota')
   },
   { key: 'aksi', label: 'Aksi', noSort: true, noFilter: true, align: 'center', ownerOnly: true }
 ];
@@ -182,6 +182,7 @@ export default function HistoryPage({
   transactions,
   userRole = 'Pemilik',
   onDeleteTransaction,
+  onApproveTransaction,
   onResetMockData,
   onNavigateToForm
 }) {
@@ -321,7 +322,7 @@ export default function HistoryPage({
         masuk += amt;
         masukCount += 1;
       }
-      if (t.proofUrl) withProof += 1;
+      if (t.proofUrl || t.hasProof || t.paymentProofId) withProof += 1;
     });
     const count = filteredTransactions.length;
     return {
@@ -467,7 +468,7 @@ export default function HistoryPage({
                   Catat pendapatan
                 </button>
               )}
-              {userRole === 'Pemilik' &&
+              {userRole === 'Pemilik' && onResetMockData &&
                 (confirmReset ? (
                   <>
                     <span className="text-sm text-[color:var(--glass-text-soft)]">Kembalikan ke data contoh?</span>
@@ -800,7 +801,7 @@ export default function HistoryPage({
                             Perlu ditinjau
                           </span>
                         )}
-                        {!trx.proofUrl && <span className={chip}>Tanpa nota</span>}
+                        {!(trx.proofUrl || trx.hasProof || trx.paymentProofId) && <span className={chip}>Tanpa nota</span>}
                       </div>
 
                       {(trx.category || trx.referenceId) && (
@@ -815,7 +816,7 @@ export default function HistoryPage({
                         </p>
                       )}
 
-                      {(trx.proofUrl || userRole === 'Pemilik') && (
+                      {(trx.proofUrl || trx.hasProof || trx.paymentProofId || userRole === 'Pemilik') && (
                         <div className="mt-2 flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2">
                           {trx.proofUrl ? (
                             <GlowPill press className="inline-flex">
@@ -828,11 +829,23 @@ export default function HistoryPage({
                                 Lihat bukti
                               </button>
                             </GlowPill>
+                          ) : (trx.hasProof || trx.paymentProofId) ? (
+                            <span className="text-xs font-medium text-[var(--cash-in)]">Terlampir</span>
                           ) : (
                             <span />
                           )}
-                          {userRole === 'Pemilik' &&
-                            (confirmDeleteId === trx.id ? (
+                          {userRole === 'Pemilik' && (
+                            <div className="flex items-center gap-1.5">
+                              {trx.isDuplicate && onApproveTransaction && (
+                                <button
+                                  type="button"
+                                  onClick={() => onApproveTransaction(trx)}
+                                  className={`${linkBtn} text-[var(--cash-in)] hover:bg-[var(--cash-in-light)]`}
+                                >
+                                  Setujui
+                                </button>
+                              )}
+                              {confirmDeleteId === trx.id ? (
                               <span className="inline-flex items-center gap-1 text-[13px]">
                                 <button
                                   type="button"
@@ -861,7 +874,9 @@ export default function HistoryPage({
                               >
                                 <Trash2 {...ico} className={iconCls()} />
                               </button>
-                            ))}
+                            )}
+                            </div>
+                          )}
                         </div>
                       )}
                     </li>
@@ -994,6 +1009,8 @@ export default function HistoryPage({
                                   Lihat
                                 </button>
                               </GlowPill>
+                            ) : (trx.hasProof || trx.paymentProofId) ? (
+                              <span className="text-xs font-medium text-[var(--cash-in)]">Terlampir</span>
                             ) : (
                               <span className="text-xs text-[var(--text-muted)]">Tanpa nota</span>
                             )}
@@ -1001,7 +1018,17 @@ export default function HistoryPage({
 
                           {userRole === 'Pemilik' && (
                             <td className="whitespace-nowrap px-3 py-3 text-center">
-                              {confirmDeleteId === trx.id ? (
+                              <div className="inline-flex items-center justify-center gap-1.5">
+                                {trx.isDuplicate && onApproveTransaction && confirmDeleteId !== trx.id && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onApproveTransaction(trx)}
+                                    className={`${linkBtn} text-[var(--cash-in)] hover:bg-[var(--cash-in-light)]`}
+                                  >
+                                    Setujui
+                                  </button>
+                                )}
+                                {confirmDeleteId === trx.id ? (
                                 <span className="inline-flex items-center gap-2 text-[13px]">
                                   <button
                                     type="button"
@@ -1031,6 +1058,7 @@ export default function HistoryPage({
                                   <Trash2 {...ico} className={iconCls()} />
                                 </button>
                               )}
+                              </div>
                             </td>
                           )}
                         </tr>
