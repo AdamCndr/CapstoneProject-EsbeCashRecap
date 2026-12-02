@@ -67,7 +67,7 @@ const BOX_SWAP = BOX_OUT + LINE_LAG + LINE_TRAIL; // saat garis tiba
 const BTN_BASE = `background-color 250ms ${CURVE_OUT}, color 250ms ${CURVE_OUT}, scale 250ms ${CURVE_OUT}, transform 250ms ${CURVE_OUT}, width ${TOGGLE_MS}ms ${TOGGLE_CURVE}`;
 
 const ALL_NAV = [
-  { key: 'dashboard', label: 'Dashboard', Icon: LayoutDashboard, roles: ['Pemilik'] },
+  { key: 'dashboard', label: 'Dashboard', Icon: LayoutDashboard, roles: ['Karyawan', 'Pemilik'] },
   { key: 'form', label: 'Catat pendapatan', Icon: PenLine, roles: ['Karyawan', 'Pemilik'] },
   { key: 'ocr', label: 'Konfirmasi OCR', Icon: ScanText, roles: ['Karyawan', 'Pemilik'] },
   { key: 'upload', label: 'Unggah bukti', Icon: Paperclip, roles: ['Karyawan', 'Pemilik'] },

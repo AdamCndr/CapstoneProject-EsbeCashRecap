@@ -706,26 +706,15 @@ function MainApp() {
             >
 
               {/* RENDER HALAMAN SESUAI TAB AKTIF */}
-              {displayPage === 'dashboard' && isOwner && (
+              {displayPage === 'dashboard' && (
                 <DashboardPage
                   transactions={transactions}
-                  dashboardSummary={dashboardSummary}
+                  dashboardSummary={isOwner ? dashboardSummary : null}
                   currentUser={currentUser}
                   searchQuery={searchQuery}
                   selectedDate={selectedDate}
                   onDateChange={setSelectedDate}
                   onNavigate={navigateToPage}
-                />
-              )}
-
-              {/* Fallback jika Karyawan berada di dashboard */}
-              {displayPage === 'dashboard' && !isOwner && (
-                <TransactionFormPage
-                  currentShift={currentUser?.shift}
-                  transactions={transactions}
-                  onSaveTransaction={handleSaveTransaction}
-                  onNavigateToHistory={() => setCurrentPage('history')}
-                  onNavigateToOcr={() => setCurrentPage('ocr')}
                 />
               )}
 
