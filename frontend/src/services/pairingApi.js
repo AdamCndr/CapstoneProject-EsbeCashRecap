@@ -1,6 +1,9 @@
 import { TOKEN_STORAGE_KEY } from './api';
 
 const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:5000').replace(/\/+$/, '');
+const isMockMode = () => import.meta.env.VITE_USE_MOCK === 'true';
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+let mockPairedDevice = null;
 
 // Key localStorage khusus sesi kamera HP agar terpisah dari sesi login PC
 export const CAMERA_TOKEN_KEY = 'esbe_camera_token';
@@ -158,17 +161,33 @@ export async function apiFetch(path, options = {}) {
 // ── Endpoint Pairing (Sisi PC Karyawan - Bearer token karyawan) ───────────────
 
 /** Membuat kode pairing QR baru untuk shift yang sedang aktif */
-export function createPairingCode() {
+export async function createPairingCode() {
+  if (isMockMode()) {
+    await delay(250);
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:5173';
+    return {
+      pair_url: `${origin}/pair#mock-qr-${Date.now()}`,
+      expires_at: new Date(Date.now() + 120_000).toISOString(),
+    };
+  }
   return apiFetch('/pairing/codes', { method: 'POST', auth: 'employee' });
 }
 
 /** Mengecek status pairing saat ini (apakah ada HP yang sudah terhubung) */
-export function getPairingStatus() {
+export async function getPairingStatus() {
+  if (isMockMode()) {
+    return { device: mockPairedDevice };
+  }
   return apiFetch('/pairing/status', { method: 'GET', auth: 'employee' });
 }
 
 /** Memutuskan sambungan HP yang sedang terpasang */
-export function disconnectPairedDevice() {
+export async function disconnectPairedDevice() {
+  if (isMockMode()) {
+    await delay(200);
+    mockPairedDevice = null;
+    return { ok: true };
+  }
   return apiFetch('/pairing/device', { method: 'DELETE', auth: 'employee' });
 }
 
@@ -180,7 +199,16 @@ export function getRecentCaptures(limit = 1) {
 // ── Endpoint Pairing Claim (Sisi HP - Publik, tanpa token) ───────────────────
 
 /** Menukar token sekali pakai dari hash QR menjadi camera_token */
-export function claimPairingCode(token) {
+export async function claimPairingCode(token) {
+  if (isMockMode()) {
+    await delay(350);
+    mockPairedDevice = { label: 'HP Karyawan (Mockup)' };
+    return {
+      camera_token: `mock-camera-token-${token || 'demo'}`,
+      employee_name: 'Karyawan Demo',
+      shift: 'pagi',
+    };
+  }
   return apiFetch('/pairing/claim', {
     method: 'POST',
     auth: 'none',
@@ -191,12 +219,23 @@ export function claimPairingCode(token) {
 // ── Endpoint Kamera (Sisi HP - Bearer camera_token) ──────────────────────────
 
 /** Mengambil info karyawan & shift yang terhubung dengan camera_token ini */
-export function getCameraMe() {
+export async function getCameraMe() {
+  if (isMockMode()) {
+    const session = getCameraSession();
+    return {
+      employee_name: session?.employeeName || 'Karyawan Demo',
+      shift: session?.shift || 'pagi',
+    };
+  }
   return apiFetch('/camera/me', { method: 'GET', auth: 'camera' });
 }
 
 /** Mengunggah foto bukti transaksi yang sudah dikompres */
-export function uploadCapture(file, fieldName = 'file') {
+export async function uploadCapture(file, fieldName = 'file') {
+  if (isMockMode()) {
+    await delay(450);
+    return { ok: true, id: `mock-capture-${Date.now()}`, filename: file?.name || 'bukti.jpg' };
+  }
   const formData = new FormData();
   formData.append(fieldName, file);
   return apiFetch('/captures', {

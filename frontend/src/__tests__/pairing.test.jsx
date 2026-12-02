@@ -11,10 +11,12 @@ import { CAMERA_TOKEN_KEY } from '../services/pairingApi';
 describe('Fitur Pairing QR', () => {
   beforeEach(() => {
     localStorage.clear();
+    vi.stubEnv('VITE_USE_MOCK', 'false');
     vi.restoreAllMocks();
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     window.history.replaceState(null, '', '/');
   });
 
