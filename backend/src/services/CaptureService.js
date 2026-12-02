@@ -140,6 +140,13 @@ class CaptureService {
    * @param {{ limit?: number }} [opts]
    */
   async listRecentCaptures(employeeId, { limit = 5 } = {}) {
+    await this._query(
+      `UPDATE shift_sessions
+       SET last_seen_at = NOW()
+       WHERE employee_id = $1 AND ended_at IS NULL`,
+      [employeeId],
+    );
+
     const parsed = Number.parseInt(String(limit), 10);
     const safeLimit = Number.isFinite(parsed) ? Math.min(Math.max(parsed, 1), 20) : 5;
     const res = await this._query(

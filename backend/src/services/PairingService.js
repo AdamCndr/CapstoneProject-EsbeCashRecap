@@ -112,6 +112,13 @@ class PairingService {
    * @param {number} employeeId
    */
   async getPairingStatus(employeeId) {
+    await this._query(
+      `UPDATE shift_sessions
+       SET last_seen_at = NOW()
+       WHERE employee_id = $1 AND ended_at IS NULL`,
+      [employeeId],
+    );
+
     const result = await this._query(
       `SELECT
          cd.id,

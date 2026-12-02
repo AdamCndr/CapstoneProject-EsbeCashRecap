@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useCallback } from 'react';
+import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import './App.css';
 import './components/Scrollbar.css';
@@ -18,8 +18,9 @@ import PairPage from './pages/PairPage';
 import CameraPage from './pages/CameraPage';
 import PairInfoPage from './pages/PairInfoPage';
 import { btnPrimary, card } from './lib/ui';
+import { usePolling } from './hooks/usePolling';
 import { getMeRequest, getStoredToken, setStoredToken } from './services/api';
-import { getCameraToken } from './services/pairingApi';
+import { getCameraToken, getRecentCaptures } from './services/pairingApi';
 
 // ── Transisi halaman ──────────────────────────────────────────────────────────
 const PAGE_EXIT_MS = 240; // samakan dengan durasi .page-leaving di App.css
@@ -82,6 +83,34 @@ function MainApp() {
   // 4. State Pencarian Global & Tanggal Aktif Dashboard
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDate, setSelectedDate] = useState('2026-11-20');
+  const [incomingCapture, setIncomingCapture] = useState(null);
+  const captureInitRef = useRef(false);
+  const lastCaptureIdRef = useRef(null);
+
+  // Polling foto terbaru dari HP secara global agar foto langsung masuk ke halaman Konfirmasi OCR
+  const pollGlobalCaptures = useCallback(async () => {
+    if (!currentUser || !getStoredToken()) return;
+    const res = await getRecentCaptures(1);
+    const data = res?.data ?? res;
+    const latest = Array.isArray(data?.captures) ? data.captures[0] : null;
+
+    if (!captureInitRef.current) {
+      captureInitRef.current = true;
+      lastCaptureIdRef.current = latest?.id || null;
+      return;
+    }
+
+    if (latest?.id && latest.id !== lastCaptureIdRef.current) {
+      lastCaptureIdRef.current = latest.id;
+      setIncomingCapture(latest);
+      setCurrentPage('ocr');
+    }
+  }, [currentUser]);
+
+  usePolling(pollGlobalCaptures, 3000, {
+    enabled: Boolean(currentUser && getStoredToken()),
+    immediate: true,
+  });
 
   // 4b. Transisi halaman: currentPage = tujuan (dipakai Navbar/localStorage),
   //     displayPage = halaman yang benar-benar dirender (berganti setelah animasi keluar)
@@ -376,6 +405,7 @@ function MainApp() {
 
               {displayPage === 'ocr' && (
                 <OcrConfirmationPage
+                  initialCapture={incomingCapture}
                   onConfirmTransaction={(data) => {
                     handleSaveTransaction(data);
                     setCurrentPage('history');

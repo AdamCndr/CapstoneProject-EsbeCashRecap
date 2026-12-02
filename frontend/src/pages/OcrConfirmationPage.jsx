@@ -679,12 +679,50 @@ function TimeField({ id, value, onChange, disabled = false }) {
 const glassCard =
   'rounded-2xl bg-[var(--glass-subtle)] border border-[var(--glass-border)] backdrop-blur-xl shadow-[var(--shadow-glass-card)]';
 
-export default function OcrConfirmationPage({ onConfirmTransaction, onCancel }) {
-  const [formData, setFormData] = useState({ ...OCR_RESULT, date: todayISO() });
-  const [isManualMode, setIsManualMode] = useState(false);
+function buildFormFromCapture(capture) {
+  const ocr = capture?.ocr_result || {};
+  const draft = ocr.draft || {};
+  const method = draft.payment_method || 'qris';
+  return {
+    title:
+      draft.title ||
+      (method === 'transfer' ? 'Pembayaran Transfer Bank' : 'Pembayaran QRIS'),
+    amount: draft.amount ?? '',
+    time: draft.trx_time || '',
+    referenceId: draft.reference_id || '',
+    paymentMethod: method,
+    shift: draft.shift || 'pagi',
+    date: draft.trx_date || todayISO(),
+    notes:
+      draft.notes ||
+      (ocr.manual_input_required
+        ? 'Foto diterima dari HP, silakan lengkapi manual'
+        : 'Hasil ekstraksi OCR otomatis dari foto HP'),
+  };
+}
+
+export default function OcrConfirmationPage({
+  initialCapture = null,
+  onConfirmTransaction,
+  onCancel,
+}) {
+  const [formData, setFormData] = useState(() =>
+    initialCapture ? buildFormFromCapture(initialCapture) : { ...OCR_RESULT, date: todayISO() },
+  );
+  const [isManualMode, setIsManualMode] = useState(() =>
+    Boolean(initialCapture?.ocr_result?.manual_input_required),
+  );
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
   const [imgState, setImgState] = useState('loading'); // 'loading' | 'ok' | 'error'
+
+  useEffect(() => {
+    if (!initialCapture) return;
+    setFormData(buildFormFromCapture(initialCapture));
+    setIsManualMode(Boolean(initialCapture?.ocr_result?.manual_input_required));
+    setImgState('loading');
+    setError('');
+  }, [initialCapture]);
 
   // Animasi masuk: dua frame agar keadaan tersembunyi sempat ter-paint sebelum transisi
   const [ready, setReady] = useState(prefersReducedMotion);
@@ -730,8 +768,11 @@ export default function OcrConfirmationPage({ onConfirmTransaction, onCancel }) 
     transition: `width 900ms ${EASE_OUT} ${settled ? 0 : BASE_DELAY + i * STAGGER + 350}ms`
   });
 
-  // Simulasi hasil cek duplikat dari backend. Tanpa ID transaksi (mode manual) tidak bisa dicek
-  const isDuplicate = !isManualMode;
+  // Simulasi hasil cek duplikat dari backend atau hasil nyata dari capture HP
+  const isDuplicate = initialCapture
+    ? Boolean(initialCapture?.ocr_result?.duplicate_check?.is_duplicate)
+    : !isManualMode;
+  const proofImageSrc = initialCapture?.ocr_result?.preview_data_url || SAMPLE_PROOF;
 
   const set = (key) => (e) => setFormData((prev) => ({ ...prev, [key]: e.target.value }));
   const setDirect = (key) => (value) => setFormData((prev) => ({ ...prev, [key]: value }));
@@ -1040,7 +1081,7 @@ export default function OcrConfirmationPage({ onConfirmTransaction, onCancel }) 
                   <div aria-hidden="true" className="absolute inset-2 animate-pulse rounded-lg bg-[var(--border-default)] opacity-50" />
                 )}
                 <img
-                  src={SAMPLE_PROOF}
+                  src={proofImageSrc}
                   alt="Bukti pembayaran"
                   onLoad={() => setImgState('ok')}
                   onError={() => setImgState('error')}

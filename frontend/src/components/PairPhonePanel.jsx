@@ -14,7 +14,6 @@ import {
   createPairingCode,
   disconnectPairedDevice,
   getPairingStatus,
-  getRecentCaptures,
 } from '../services/pairingApi';
 import { btnPrimary, btnSecondary, card, ico, Notice } from '../lib/ui';
 
@@ -42,7 +41,7 @@ function calcRemainingSeconds(expiresAt) {
  * 4. `usePolling` memanggil `GET /pairing/status` tiap 4 detik hanya saat tab terlihat.
  * 5. Jika `device != null`, QR disembunyikan, tampil notifikasi verifikasi + tombol "Putuskan HP".
  */
-export default function PairPhonePanel({ isShiftActive = false, onCaptureReceived }) {
+export default function PairPhonePanel({ isShiftActive = false }) {
   // State kode QR aktif
   const [pairUrl, setPairUrl] = useState('');
   const [expiresAt, setExpiresAt] = useState(null);
@@ -62,8 +61,6 @@ export default function PairPhonePanel({ isShiftActive = false, onCaptureReceive
   const isFetchingCodeRef = useRef(false);
   // Simpan status perangkat sebelumnya untuk mendeteksi transisi baru terhubung
   const prevDeviceRef = useRef(null);
-  const captureInitRef = useRef(false);
-  const lastCaptureIdRef = useRef(null);
 
   const fetchNewQrCode = useCallback(async ({ force = false } = {}) => {
     if (!isShiftActive) return;
@@ -165,31 +162,6 @@ export default function PairPhonePanel({ isShiftActive = false, onCaptureReceive
 
   usePolling(pollPairingStatus, STATUS_POLL_INTERVAL_MS, {
     enabled: isShiftActive,
-    immediate: true,
-  });
-
-  // Polling foto terbaru dari HP saat perangkat terhubung agar langsung tampil di PC
-  const pollRecentCaptures = useCallback(async () => {
-    if (!isShiftActive || !device || typeof onCaptureReceived !== 'function') return;
-
-    const res = await getRecentCaptures(1);
-    const data = res?.data ?? res;
-    const latest = Array.isArray(data?.captures) ? data.captures[0] : null;
-
-    if (!captureInitRef.current) {
-      captureInitRef.current = true;
-      lastCaptureIdRef.current = latest?.id || null;
-      return;
-    }
-
-    if (latest?.id && latest.id !== lastCaptureIdRef.current) {
-      lastCaptureIdRef.current = latest.id;
-      onCaptureReceived(latest);
-    }
-  }, [isShiftActive, device, onCaptureReceived]);
-
-  usePolling(pollRecentCaptures, 3000, {
-    enabled: Boolean(isShiftActive && device && onCaptureReceived),
     immediate: true,
   });
 
