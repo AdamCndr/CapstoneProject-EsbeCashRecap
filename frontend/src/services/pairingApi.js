@@ -172,6 +172,11 @@ export function disconnectPairedDevice() {
   return apiFetch('/pairing/device', { method: 'DELETE', auth: 'employee' });
 }
 
+/** Mengambil foto terbaru yang diunggah oleh HP kamera terpairing */
+export function getRecentCaptures(limit = 1) {
+  return apiFetch(`/captures?limit=${limit}`, { method: 'GET', auth: 'employee' });
+}
+
 // ── Endpoint Pairing Claim (Sisi HP - Publik, tanpa token) ───────────────────
 
 /** Menukar token sekali pakai dari hash QR menjadi camera_token */

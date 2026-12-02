@@ -93,6 +93,14 @@ class CaptureService {
 
     const proof = extractResult.data.proof;
     const captureStatus = extractResult.data.manual_input_required ? 'manual_required' : 'extracted';
+    const previewDataUrl =
+      file.buffer && file.buffer.length <= 1_500_000
+        ? `data:${file.mimeType || 'image/jpeg'};base64,${file.buffer.toString('base64')}`
+        : null;
+    const storedOcrResult = {
+      ...extractResult.data,
+      preview_data_url: previewDataUrl,
+    };
 
     const insertRes = await this._query(
       `INSERT INTO captures
@@ -111,7 +119,7 @@ class CaptureService {
         proof.mime_type,
         proof.file_size,
         proof.sha256_hash,
-        JSON.stringify(extractResult.data),
+        JSON.stringify(storedOcrResult),
         captureStatus,
       ],
     );
@@ -123,6 +131,29 @@ class CaptureService {
         ...extractResult.data,
       },
     };
+  }
+
+  /**
+   * Mengambil daftar foto terbaru dari kamera HP pada shift_session aktif milik karyawan.
+   *
+   * @param {number} employeeId
+   * @param {{ limit?: number }} [opts]
+   */
+  async listRecentCaptures(employeeId, { limit = 5 } = {}) {
+    const parsed = Number.parseInt(String(limit), 10);
+    const safeLimit = Number.isFinite(parsed) ? Math.min(Math.max(parsed, 1), 20) : 5;
+    const res = await this._query(
+      `SELECT c.id, c.shift_session_id, c.employee_id, c.camera_device_id,
+              c.payment_proof_id, c.storage_key, c.original_filename,
+              c.mime_type, c.file_size, c.ocr_result, c.capture_status, c.created_at
+       FROM captures c
+       INNER JOIN shift_sessions ss ON ss.id = c.shift_session_id
+       WHERE c.employee_id = $1 AND ss.ended_at IS NULL
+       ORDER BY c.created_at DESC
+       LIMIT $2`,
+      [employeeId, safeLimit],
+    );
+    return res.rows;
   }
 }
 

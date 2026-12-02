@@ -21,6 +21,12 @@ if (isProduction && !jwtSecret) {
   throw new Error('JWT_SECRET wajib diisi pada environment production.');
 }
 
+const defaultFrontendUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL
+  ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+  : process.env.VERCEL_URL
+    ? `https://${process.env.VERCEL_URL}`
+    : 'http://localhost:5173';
+
 /**
  * Konfigurasi aplikasi terpusat dari environment variable.
  * Tidak menyimpan nilai rahasia di dalam kode sumber.
@@ -30,7 +36,7 @@ const config = {
     port: Number.parseInt(process.env.PORT || '5000', 10),
     host: process.env.HOST || (isProduction ? '0.0.0.0' : 'localhost'),
     env: process.env.NODE_ENV || 'development',
-    frontendUrl: process.env.FRONTEND_URL || 'http://localhost:5173',
+    frontendUrl: process.env.FRONTEND_URL || defaultFrontendUrl,
     corsOrigins,
   },
   db: {

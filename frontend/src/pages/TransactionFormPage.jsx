@@ -862,6 +862,18 @@ export default function TransactionFormPage({
     setForm((prev) => ({ ...prev, proofUrl: '' }));
   };
 
+  const handleCaptureFromPhone = (capture) => {
+    const previewDataUrl = capture?.ocr_result?.preview_data_url || '';
+    if (previewDataUrl) {
+      setProofPreview(previewDataUrl);
+      setForm((prev) => ({ ...prev, proofUrl: previewDataUrl }));
+    }
+    showFeedback({
+      type: 'success',
+      message: 'Foto bukti diterima langsung dari kamera HP!',
+    });
+  };
+
   const handleAddQuickAmount = (val) => {
     const current = Number(form.amount) || 0;
     setForm((prev) => ({ ...prev, amount: String(current + val) }));
@@ -1364,7 +1376,10 @@ export default function TransactionFormPage({
           </section>
 
           {/* Panel Pairing QR untuk menghubungkan kamera HP */}
-          <PairPhonePanel isShiftActive={Boolean(currentShift)} />
+          <PairPhonePanel
+            isShiftActive={Boolean(currentShift)}
+            onCaptureReceived={handleCaptureFromPhone}
+          />
 
           <section className="card flex flex-col justify-between" style={reveal(3)}>
             <div>

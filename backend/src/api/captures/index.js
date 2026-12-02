@@ -1,6 +1,9 @@
 import { Router } from 'express';
 import multer from 'multer';
-import { requireCamera as defaultRequireCamera } from '../../core/authenticate.js';
+import {
+  authenticate as defaultAuthenticate,
+  requireCamera as defaultRequireCamera,
+} from '../../core/authenticate.js';
 import asyncHandler from '../../core/asyncHandler.js';
 import CaptureService from '../../services/CaptureService.js';
 import TransactionsValidator, { MAX_PROOF_FILE_BYTES } from '../../validator/transactions/index.js';
@@ -17,10 +20,26 @@ const upload = multer({
  */
 export function createCapturesRouter({
   service = new CaptureService(),
+  authenticate = defaultAuthenticate,
   requireCamera = defaultRequireCamera,
   validator = TransactionsValidator,
 } = {}) {
   const router = Router();
+
+  // GET /captures (authenticate - polling foto masuk di sisi PC karyawan)
+  router.get(
+    '/',
+    authenticate,
+    asyncHandler(async (req, res) => {
+      const captures = await service.listRecentCaptures(req.user.id, {
+        limit: req.query.limit,
+      });
+      return res.status(200).json({
+        status: 'success',
+        data: { captures },
+      });
+    }),
+  );
 
   // POST /captures (requireCamera)
   router.post(
