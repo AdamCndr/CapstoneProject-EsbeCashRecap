@@ -1,4 +1,4 @@
-import api, { USE_MOCK } from './api';
+import api, { USE_MOCK, setStoredToken } from './api';
 
 const STORAGE_USERS_KEY = 'esbe_registered_accounts';
 
@@ -206,6 +206,59 @@ export const userService = {
       return true;
     } catch (err) {
       throw new Error(extractApiErrorMessage(err, 'Gagal menghapus akun pengguna.'));
+    }
+  },
+
+  async updateMyAccount(currentUser, updateData) {
+    if (currentUser?.isAbsolute || currentUser?.username === ABSOLUTE_OWNER.username) {
+      throw new Error('Akun Backup Owner tidak dapat diedit sama sekali.');
+    }
+
+    if (USE_MOCK) {
+      const currentUsers = getStoredUsers();
+      const target = currentUsers.find(
+        (u) => u.id === currentUser?.id || u.username === currentUser?.username
+      );
+      if (!target) throw new Error('Akun pengguna tidak ditemukan.');
+
+      const nextUsername = updateData.username
+        ? String(updateData.username).trim().toLowerCase()
+        : target.username;
+
+      if (
+        nextUsername !== target.username &&
+        currentUsers.some((u) => u.username.toLowerCase() === nextUsername && u.id !== target.id)
+      ) {
+        throw new Error(`Username '${nextUsername}' sudah digunakan.`);
+      }
+
+      const updatedUser = {
+        ...target,
+        name: updateData.name ? String(updateData.name).trim() : target.name,
+        username: nextUsername,
+      };
+      setStoredUsers(currentUsers.map((u) => (u.id === target.id ? updatedUser : u)));
+      return updatedUser;
+    }
+
+    try {
+      const payload = {};
+      if (updateData.name !== undefined) payload.fullname = String(updateData.name).trim();
+      if (updateData.username !== undefined) {
+        payload.username = String(updateData.username).trim().toLowerCase();
+      }
+      if (updateData.password) payload.password = updateData.password;
+
+      const res = await api.put('/auth/me', payload);
+      const token = res.data?.data?.accessToken;
+      if (token) setStoredToken(token);
+      const user = res.data?.data?.user;
+      return {
+        ...currentUser,
+        ...mapBackendUserToUi(user),
+      };
+    } catch (err) {
+      throw new Error(extractApiErrorMessage(err, 'Gagal memperbarui pengaturan akun.'));
     }
   }
 };

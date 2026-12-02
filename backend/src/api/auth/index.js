@@ -30,6 +30,10 @@ export function createAuthRouter({
   // GET /auth/me — butuh JWT
   router.get('/me', authenticate, handler.getMeHandler);
 
+  // PUT & PATCH /auth/me — butuh JWT, update profil akun sendiri
+  router.put('/me', authenticate, handler.putMeHandler);
+  router.patch('/me', authenticate, handler.putMeHandler);
+
   // GET /auth/owner-only — butuh JWT + role owner
   router.get('/owner-only', authenticate, requireRole('owner'), handler.getOwnerOnlyHandler);
 

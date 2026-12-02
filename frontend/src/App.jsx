@@ -14,6 +14,7 @@ import OcrConfirmationPage from './pages/OcrConfirmationPage';
 import UploadProofPage from './pages/UploadProofPage';
 import HistoryPage from './pages/HistoryPage';
 import UserManagementPage from './pages/UserManagementPage';
+import AccountSettingsPage from './pages/AccountSettingsPage';
 import PairPage from './pages/PairPage';
 import CameraPage from './pages/CameraPage';
 import PairInfoPage from './pages/PairInfoPage';
@@ -689,6 +690,7 @@ function MainApp() {
             <Header
               currentUser={currentUser}
               onLogout={handleLogout}
+              onOpenAccountSettings={() => setCurrentPage('settings')}
               searchQuery={searchQuery}
               setSearchQuery={setSearchQuery}
               onAddTransaction={() => setCurrentPage('form')}
@@ -766,6 +768,14 @@ function MainApp() {
               {/* HALAMAN MANAJEMEN PENGGUNA (HANYA UNTUK PEMILIK) */}
               {displayPage === 'users' && isOwner && (
                 <UserManagementPage currentUser={currentUser} />
+              )}
+
+              {/* HALAMAN SETTING AKUN (SEMUA AKUN KECUALI BACKUP OWNER YANG TERKUNCI) */}
+              {displayPage === 'settings' && (
+                <AccountSettingsPage
+                  currentUser={currentUser}
+                  onUserUpdated={(updatedUser) => setCurrentUser(updatedUser)}
+                />
               )}
 
               {/* Proteksi bila non-owner mencoba mengakses via URL/state */}
