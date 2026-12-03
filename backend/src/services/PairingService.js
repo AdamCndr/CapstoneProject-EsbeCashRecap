@@ -5,7 +5,7 @@ import TokenManager from '../tokenize/TokenManager.js';
 import AuthenticationError from '../exceptions/AuthenticationError.js';
 import ConflictError from '../exceptions/ConflictError.js';
 
-const PAIRING_TTL_SECONDS = 10;
+const PAIRING_TTL_SECONDS = 30;
 
 /**
  * Membentuk label perangkat yang mudah dibaca dari header User-Agent.

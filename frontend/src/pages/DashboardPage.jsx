@@ -14,6 +14,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  History,
   Search,
   X,
   Banknote,
@@ -914,6 +915,7 @@ function MobileTxList({ rows, sort, setSort, columnFilters, setColumnFilters, co
 export default function DashboardPage({
   transactions = [],
   dashboardSummary = null,
+  activeSession = null,
   currentUser,
   searchQuery = '',
   selectedDate: controlledDate,
@@ -1016,14 +1018,34 @@ export default function DashboardPage({
     return onDate.filter((t) => selectedShift === 'semua' || t.shift === selectedShift);
   }, [onDate, selectedShift]);
 
-  // Transaksi terfilter pencarian untuk tabel
+  // Transaksi khusus sesi shift yang sedang berlangsung (realtime) untuk tabel Rincian transaksi
+  const activeSessionTransactions = useMemo(() => {
+    if (!activeSession || activeSession.ended_at) return [];
+    const sessionShift = String(activeSession.shift || '').toLowerCase();
+    const sessionDate = activeSession.trx_date;
+    const startedMs = activeSession.started_at ? new Date(activeSession.started_at).getTime() : NaN;
+
+    return transactions.filter((t) => {
+      const trxShift = String(t.shift || '').toLowerCase();
+      if (sessionShift && trxShift !== sessionShift) return false;
+      if (Number.isFinite(startedMs) && t.createdAt) {
+        const createdMs = new Date(t.createdAt).getTime();
+        if (Number.isFinite(createdMs)) {
+          return createdMs >= startedMs;
+        }
+      }
+      return !sessionDate || t.date === sessionDate;
+    });
+  }, [transactions, activeSession]);
+
+  // Transaksi terfilter pencarian untuk tabel Rincian transaksi (khusus sesi aktif)
   const tableData = useMemo(() => {
-    if (!activeSearch) return filtered;
-    return filtered.filter((t) => {
+    if (!activeSearch) return activeSessionTransactions;
+    return activeSessionTransactions.filter((t) => {
       const matchText = `${t.id} ${t.title} ${t.category} ${t.paymentMethod} ${t.shift} ${t.notes || ''}`.toLowerCase();
       return matchText.includes(activeSearch);
     });
-  }, [filtered, activeSearch]);
+  }, [activeSessionTransactions, activeSearch]);
 
   // Opsi dropdown diambil dari data yang sedang tampil (sebelum filter kolom diterapkan)
   const columnOptions = useMemo(() => {
@@ -1916,14 +1938,30 @@ export default function DashboardPage({
       <section ref={tableRef} className="card scroll-mt-4" style={reveal(10)}>
         <CardHeader
           title="Rincian transaksi"
-          hint={`${selectedDate ? `${selectedDate} · ` : ''}${detailData.length} transaksi tercatat`}
+          hint={
+            activeSession && !activeSession.ended_at
+              ? `Sesi aktif · Shift ${activeSession.shift === 'siang' ? 'Siang' : 'Pagi'}${activeSession.employee_name ? ` (${activeSession.employee_name})` : ''} · ${detailData.length} transaksi tercatat`
+              : 'Belum ada sesi shift aktif saat ini · 0 transaksi'
+          }
           right={
-            <TxSearch
-              value={localSearch}
-              onChange={setLocalSearch}
-              label="Cari transaksi"
-              placeholder="Cari transaksi, kategori, metode..."
-            />
+            <div className="flex flex-wrap items-center gap-2">
+              <TxSearch
+                value={localSearch}
+                onChange={setLocalSearch}
+                label="Cari transaksi"
+                placeholder="Cari transaksi, kategori, metode..."
+              />
+              {onNavigate && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('history')}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] px-3 text-xs font-semibold text-[var(--royal-700)] transition-colors hover:bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--royal-300)]"
+                >
+                  <History className="h-3.5 w-3.5" aria-hidden="true" />
+                  Shift sebelumnya
+                </button>
+              )}
+            </div>
           }
         />
 
@@ -1953,8 +1991,22 @@ export default function DashboardPage({
         )}
 
         {detailData.length === 0 ? (
-          <div className="py-12 text-center text-sm text-[var(--text-muted)] rounded-2xl bg-[var(--surface-muted)] border border-dashed border-[var(--border-default)]">
-            Belum ada transaksi pada tanggal dan filter yang dipilih.
+          <div className="flex flex-col items-center gap-3 py-12 px-4 text-center text-sm text-[var(--text-muted)] rounded-2xl bg-[var(--surface-muted)] border border-dashed border-[var(--border-default)]">
+            <p>
+              {activeSession && !activeSession.ended_at
+                ? 'Belum ada transaksi pada sesi shift yang sedang berlangsung.'
+                : 'Belum ada sesi shift aktif saat ini. Transaksi pada shift sebelumnya dapat dilihat di halaman Riwayat.'}
+            </p>
+            {onNavigate && (
+              <button
+                type="button"
+                onClick={() => onNavigate('history')}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] px-3.5 py-2 text-xs font-semibold text-[var(--royal-700)] transition-colors hover:bg-[var(--surface-hover)]"
+              >
+                <History className="h-3.5 w-3.5" aria-hidden="true" />
+                Lihat shift sebelumnya di Riwayat
+              </button>
+            )}
           </div>
         ) : (
           <>

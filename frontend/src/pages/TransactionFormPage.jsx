@@ -9,7 +9,6 @@ import {
   CheckCircle2,
   ChevronDown,
   Clock,
-  Paperclip,
   QrCode,
   Sun,
   Sunset,
@@ -950,9 +949,7 @@ export default function TransactionFormPage({
   const heroGlow = useMouseGlow({ size: 420, opacity: 0.12 });
   const tiltAmount = useTiltSurface({ enabled: true });
   const tiltShift = useTiltSurface({ enabled: true });
-  const tiltNota = useTiltSurface({ enabled: true });
   useSmoothResize(tiltShift.ref);
-  useSmoothResize(tiltNota.ref);
 
   const set = (key) => (e) => {
     const { value } = e.target;
@@ -1164,14 +1161,14 @@ export default function TransactionFormPage({
             </div>
           </div>
 
-          {/* Kanan: tiga kartu kaca dalam satu baris */}
-          <div className="relative grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3">
+          {/* Kanan: dua kartu kaca dalam satu baris */}
+          <div className="relative grid min-w-0 grid-cols-2 gap-3">
             {/* Nominal */}
             <div
               ref={tiltAmount.ref}
               onMouseMove={tiltAmount.onMouseMove}
               onMouseLeave={tiltAmount.onMouseLeave}
-              className={`group ${glassCard} col-span-2 flex flex-col sm:col-span-1`}
+              className={`group ${glassCard} flex flex-col`}
             >
               <p className="flex items-center gap-2 text-xs text-[color:var(--glass-text-soft)]">
                 <Wallet className={`h-4 w-4 text-[var(--text-inverse)] ${ICON_HOVER}`} aria-hidden="true" />
@@ -1215,35 +1212,6 @@ export default function TransactionFormPage({
               <p className="mt-2 text-xl sm:text-2xl font-semibold tracking-tight">{shiftMeta.label}</p>
               <p className="mt-auto pt-3 text-xs text-[color:var(--glass-text-soft)] tabular-nums">
                 {shiftMeta.range} WIB
-              </p>
-            </div>
-
-            {/* Bukti nota */}
-            <div
-              ref={tiltNota.ref}
-              onMouseMove={tiltNota.onMouseMove}
-              onMouseLeave={tiltNota.onMouseLeave}
-              className={`group ${glassCard} flex flex-col`}
-            >
-              <p className="flex items-center gap-2 text-xs text-[color:var(--glass-text-soft)]">
-                <Paperclip className={`h-4 w-4 text-[var(--text-inverse)] ${ICON_HOVER}`} aria-hidden="true" />
-                Bukti nota
-              </p>
-              <p className="mt-2 text-xl sm:text-2xl font-semibold tracking-tight">
-                {proofPreview ? 'Terlampir' : 'Belum ada'}
-              </p>
-              <p
-                className={`mt-auto flex items-center gap-1.5 pt-3 text-xs ${needsProof ? 'font-medium text-[var(--text-inverse)]' : 'text-[color:var(--glass-text-soft)]'
-                  }`}
-              >
-                {needsProof && (
-                  <span className="inline-block h-2 w-2 shrink-0 rounded-full bg-[var(--amber-400)]" aria-hidden="true" />
-                )}
-                {proofPreview
-                  ? 'Struk siap disimpan'
-                  : needsProof
-                    ? 'Non-tunai sebaiknya ada nota'
-                    : 'Opsional untuk tunai'}
               </p>
             </div>
           </div>

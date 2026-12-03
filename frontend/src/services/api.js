@@ -169,6 +169,7 @@ export function mapBackendTransactionToUi(row, cachedProofUrl = '') {
     status,
     isDuplicate: Boolean(row.is_duplicate ?? row.isDuplicate) || status === 'perlu_ditinjau',
     createdByName: row.created_by_name || null,
+    createdAt: row.created_at || row.createdAt || null,
   };
 }
 
@@ -250,6 +251,64 @@ export async function getRecapRequest({ dateFrom, dateTo, groupBy } = {}) {
   if (dateTo) params.date_to = dateTo;
   if (groupBy) params.group_by = Array.isArray(groupBy) ? groupBy.join(',') : groupBy;
   const { data } = await api.get('/recap', { params });
+  return data;
+}
+
+const MOCK_SESSION_KEY = 'esbe_mock_active_session';
+
+export async function getActiveSessionRequest() {
+  if (USE_MOCK) {
+    try {
+      const saved = localStorage.getItem(MOCK_SESSION_KEY);
+      return { status: 'success', data: { session: saved ? JSON.parse(saved) : null } };
+    } catch {
+      return { status: 'success', data: { session: null } };
+    }
+  }
+  const { data } = await api.get('/sessions/active');
+  return data;
+}
+
+export async function startSessionRequest({ shift, forceNew = false } = {}) {
+  if (USE_MOCK) {
+    const today = new Date().toLocaleDateString('sv-SE');
+    const session = {
+      id: `mock-session-${Date.now()}`,
+      shift: shift || 'pagi',
+      trx_date: today,
+      started_at: new Date().toISOString(),
+      ended_at: null,
+    };
+    try {
+      localStorage.setItem(MOCK_SESSION_KEY, JSON.stringify(session));
+    } catch {
+      /* abaikan */
+    }
+    return { status: 'success', data: { session } };
+  }
+  const { data } = await api.post('/sessions/start', {
+    ...(shift ? { shift } : {}),
+    ...(forceNew ? { force_new: true } : {}),
+  });
+  return data;
+}
+
+export async function closeSessionRequest() {
+  if (USE_MOCK) {
+    let prev = null;
+    try {
+      const saved = localStorage.getItem(MOCK_SESSION_KEY);
+      prev = saved ? JSON.parse(saved) : null;
+      localStorage.removeItem(MOCK_SESSION_KEY);
+    } catch {
+      /* abaikan */
+    }
+    return {
+      status: 'success',
+      data: { session: prev ? { ...prev, ended_at: new Date().toISOString() } : null },
+    };
+  }
+  const { data } = await api.post('/sessions/close');
   return data;
 }
 

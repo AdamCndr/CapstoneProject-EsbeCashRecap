@@ -15,6 +15,7 @@ import { createUsersRouter } from './api/users/index.js';
 import { createPairingRouter } from './api/pairing/index.js';
 import { createCameraRouter } from './api/camera/index.js';
 import { createCapturesRouter } from './api/captures/index.js';
+import { createSessionsRouter } from './api/sessions/index.js';
 
 /**
  * Membangun payload error terstandar sesuai spesifikasi API Esbe.
@@ -103,6 +104,7 @@ export function createApp({
   if (captureService) capturesRouterOptions.service = captureService;
   if (requireCameraMiddleware) capturesRouterOptions.requireCamera = requireCameraMiddleware;
   app.use('/captures', createCapturesRouter(capturesRouterOptions));
+  app.use('/sessions', createSessionsRouter());
 
   // ── 404 handler ────────────────────────────────────────────────────────────
   app.use((req, res) => {

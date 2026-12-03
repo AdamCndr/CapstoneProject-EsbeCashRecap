@@ -15,6 +15,7 @@ import UploadProofPage from './pages/UploadProofPage';
 import HistoryPage from './pages/HistoryPage';
 import UserManagementPage from './pages/UserManagementPage';
 import AccountSettingsPage from './pages/AccountSettingsPage';
+import CloseSessionPage from './pages/CloseSessionPage';
 import PairPage from './pages/PairPage';
 import CameraPage from './pages/CameraPage';
 import PairInfoPage from './pages/PairInfoPage';
@@ -36,6 +37,9 @@ import {
   getDashboardSummaryRequest,
   getRecapRequest,
   extractTransactionProofRequest,
+  getActiveSessionRequest,
+  startSessionRequest,
+  closeSessionRequest,
 } from './services/api';
 import { getCameraToken, getRecentCaptures } from './services/pairingApi';
 
@@ -74,28 +78,11 @@ const prefersReducedMotion = () =>
   !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 function MainApp() {
-  // 1. Autentikasi Pengguna (Tersimpan di localStorage agar tidak kembali ke login saat reload)
-  const [currentUser, setCurrentUser] = useState(() => {
-    try {
-      const saved = localStorage.getItem('esbe_current_user');
-      return saved ? JSON.parse(saved) : null;
-    } catch {
-      return null;
-    }
-  });
+  // 1. Autentikasi Pengguna (Selalu mulai dari halaman login saat aplikasi dibuka)
+  const [currentUser, setCurrentUser] = useState(null);
 
   // 2. Navigasi Halaman Aktif ('dashboard' | 'form' | 'ocr' | 'upload' | 'history')
-  const [currentPage, setCurrentPage] = useState(() => {
-    try {
-      const savedPage = localStorage.getItem('esbe_current_page');
-      if (savedPage) return savedPage;
-      const savedUser = localStorage.getItem('esbe_current_user');
-      const user = savedUser ? JSON.parse(savedUser) : null;
-      return user?.role === 'Pemilik' ? 'dashboard' : 'form';
-    } catch {
-      return 'form';
-    }
-  });
+  const [currentPage, setCurrentPage] = useState('dashboard');
 
   // Simpan session pengguna ke localStorage
   useEffect(() => {
@@ -153,7 +140,7 @@ function MainApp() {
     }
   }, [currentUser]);
 
-  usePolling(pollGlobalCaptures, 3000, {
+  usePolling(pollGlobalCaptures, 2000, {
     enabled: Boolean(currentUser && getStoredToken()),
     immediate: true,
   });
@@ -207,6 +194,7 @@ function MainApp() {
   });
   const [dashboardSummary, setDashboardSummary] = useState(null);
   const [recapSummary, setRecapSummary] = useState(null);
+  const [activeSession, setActiveSession] = useState(null);
 
   const isOwner = currentUser?.role === 'Pemilik';
 
@@ -250,6 +238,34 @@ function MainApp() {
       console.error('Gagal memuat ringkasan dashboard:', err);
     }
   }, [isOwner, selectedDate]);
+
+  const loadActiveSession = useCallback(async () => {
+    if (!currentUser) return;
+    if (!USE_MOCK && !getStoredToken()) return;
+    try {
+      const res = await getActiveSessionRequest();
+      const session = res?.data?.session ?? res?.session ?? null;
+      setActiveSession(session);
+    } catch (err) {
+      if (err?.response?.status !== 401) {
+        console.error('Gagal memuat sesi shift aktif:', err);
+      }
+    }
+  }, [currentUser]);
+
+  // Polling realtime untuk transaksi, ringkasan dashboard, dan sesi shift aktif
+  const pollRealtimeDashboard = useCallback(async () => {
+    await Promise.all([
+      loadTransactions(),
+      loadDashboardSummary(),
+      loadActiveSession(),
+    ]);
+  }, [loadTransactions, loadDashboardSummary, loadActiveSession]);
+
+  usePolling(pollRealtimeDashboard, 3000, {
+    enabled: Boolean(currentUser && (USE_MOCK || getStoredToken())),
+    immediate: true,
+  });
 
   useEffect(() => {
     if (USE_MOCK || !currentUser || !getStoredToken()) return undefined;
@@ -304,10 +320,10 @@ function MainApp() {
     };
   }, [isOwner, selectedDate]);
 
-  // Handler Login: Karyawan diarahkan langsung ke form, Pemilik ke dashboard
+  // Handler Login: Pemilik dan Karyawan diarahkan langsung ke dashboard
   const handleLoginSuccess = (userData) => {
     setCurrentUser(userData);
-    const targetPage = userData.role === 'Pemilik' ? 'dashboard' : 'form';
+    const targetPage = 'dashboard';
     setCurrentPage(targetPage);
     // Aplikasi menunggu di belakang overlay sampai cross-fade
     setAppRevealed(false);
@@ -352,6 +368,7 @@ function MainApp() {
     setSearchQuery('');
     setDashboardSummary(null);
     setRecapSummary(null);
+    setActiveSession(null);
     captureInitRef.current = false;
     lastCaptureIdRef.current = null;
     if (!USE_MOCK) {
@@ -533,6 +550,21 @@ function MainApp() {
     }
   };
 
+  const handleCloseSession = useCallback(async () => {
+    await closeSessionRequest();
+    setActiveSession(null);
+  }, []);
+
+  const handleStartNewSession = useCallback(async (shift) => {
+    const res = await startSessionRequest({ shift, forceNew: true });
+    const session = res?.data?.session ?? res?.session ?? null;
+    setActiveSession(session);
+    if (session?.shift) {
+      setCurrentUser((prev) => (prev ? { ...prev, shift: session.shift } : prev));
+    }
+    return session;
+  }, []);
+
   // Handler Reset Data Contoh (Hanya aktif di mode mock)
   const handleResetMockData = () => {
     if (confirm('Kembalikan data ke riwayat contoh awal?')) {
@@ -712,6 +744,7 @@ function MainApp() {
                 <DashboardPage
                   transactions={transactions}
                   dashboardSummary={isOwner ? dashboardSummary : null}
+                  activeSession={activeSession}
                   currentUser={currentUser}
                   searchQuery={searchQuery}
                   selectedDate={selectedDate}
@@ -761,6 +794,18 @@ function MainApp() {
                   onDeleteTransaction={handleDeleteTransaction}
                   onApproveTransaction={handleApproveTransaction}
                   onResetMockData={USE_MOCK ? handleResetMockData : undefined}
+                  onNavigateToForm={() => setCurrentPage('form')}
+                />
+              )}
+
+              {displayPage === 'close-session' && !isOwner && (
+                <CloseSessionPage
+                  currentUser={currentUser}
+                  activeSession={activeSession}
+                  transactions={transactions}
+                  onCloseSession={handleCloseSession}
+                  onStartNewSession={handleStartNewSession}
+                  onLogout={handleLogout}
                   onNavigateToForm={() => setCurrentPage('form')}
                 />
               )}
