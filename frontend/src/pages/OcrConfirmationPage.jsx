@@ -140,8 +140,7 @@ const SHIFT_OPTIONS = [
 ];
 
 const METHOD_OPTIONS = [
-  { value: 'qris', label: 'QRIS', icon: QrCode },
-  { value: 'transfer', label: 'Transfer bank', shortLabel: 'Transfer', icon: Landmark },
+  { value: 'qris', label: 'Non-Tunai', icon: QrCode },
   { value: 'tunai', label: 'Tunai', icon: Banknote }
 ];
 

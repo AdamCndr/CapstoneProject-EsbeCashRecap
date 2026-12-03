@@ -23,8 +23,8 @@ export const btnGhost = `${btn} px-3 text-[var(--text-muted)] hover:bg-[var(--su
 export const iconBtn = `inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text-main)] ${motion} ${focus}`;
 
 // Label data
-export const methodLabel = { tunai: 'Tunai', qris: 'QRIS', transfer: 'Transfer' };
-export const methodIcon = { tunai: Banknote, qris: QrCode, transfer: Landmark };
+export const methodLabel = { tunai: 'Tunai', qris: 'Non-Tunai', transfer: 'Non-Tunai', 'non-tunai': 'Non-Tunai' };
+export const methodIcon = { tunai: Banknote, qris: QrCode, transfer: QrCode, 'non-tunai': QrCode };
 export const shiftLabel = { pagi: 'Pagi', siang: 'Siang' };
 export const shiftHours = { pagi: '06:00–14:00', siang: '14:00–22:00' };
 

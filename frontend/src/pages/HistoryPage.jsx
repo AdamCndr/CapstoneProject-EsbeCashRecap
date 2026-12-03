@@ -6,6 +6,9 @@ import {
   ArrowUp,
   ArrowUpDown,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Download,
   ExternalLink,
   Eye,
   ImageOff,
@@ -131,6 +134,43 @@ const SHIFT_OPTIONS = [
   { value: 'pagi', label: 'Pagi' },
   { value: 'siang', label: 'Siang' }
 ];
+const SHIFT_TABS = [{ value: 'semua', label: 'Semua' }, ...SHIFT_OPTIONS];
+const RANGE_PILLS = ['7-hari', 'bulan-ini', 'semua'];
+const RANGE_LABEL = { '7-hari': '7 hari terakhir', 'bulan-ini': 'Bulan ini', semua: 'Semua tanggal' };
+const STEP_BTN =
+  'grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-xl text-[var(--text-muted)] outline-none transition-colors hover:text-[var(--text-main)] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[color:var(--royal-300)] disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none';
+const PAGE_SIZES = [10, 15, 20]; // jumlah transaksi per halaman daftar
+
+// Tanggal transaksi berformat ISO (YYYY-MM-DD), jadi bisa dibandingkan langsung sebagai teks.
+const toKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const fromKey = (key) => {
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(y, m - 1, d);
+};
+const shiftDay = (key, n) => {
+  const d = fromKey(key);
+  d.setDate(d.getDate() + n);
+  return toKey(d);
+};
+const fmtDay = (key) =>
+  fromKey(key).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' });
+function dateRangeOf(preset) {
+  const now = new Date();
+  const day = (offset) => toKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset));
+  switch (preset) {
+    case 'hari-ini':
+      return [day(0), day(0)];
+    case 'kemarin':
+      return [day(-1), day(-1)];
+    case '7-hari':
+      return [day(-6), day(0)];
+    case 'bulan-ini':
+      return [toKey(new Date(now.getFullYear(), now.getMonth(), 1)), toKey(new Date(now.getFullYear(), now.getMonth() + 1, 0))];
+    default:
+      return null; // semua tanggal
+  }
+}
+
 const METHOD_OPTIONS = [
   { value: 'tunai', label: 'Tunai' },
   { value: 'qris', label: 'QRIS' },
@@ -146,6 +186,7 @@ const COLUMNS = [
   {
     key: 'waktu',
     label: 'Waktu dan shift',
+    noFilter: true, // difilter lewat pilihan tanggal dan shift di atas daftar
     text: (t) => t.date || '',
     sort: (t) => `${t.date || ''} ${t.time || ''}`
   },
@@ -153,6 +194,7 @@ const COLUMNS = [
   {
     key: 'metode',
     label: 'Metode',
+    noFilter: true, // difilter lewat "Filter lain"
     text: (t) => methodLabel[t.paymentMethod || 'tunai'] || t.paymentMethod || '',
     sort: (t) => methodLabel[t.paymentMethod || 'tunai'] || t.paymentMethod || ''
   },
@@ -178,6 +220,528 @@ const alignClass = (col) =>
 // Kolom rata kiri hanya diberi jarak kanan (seperti tabel Dashboard); kolom rata kanan/tengah diberi jarak dua sisi.
 const padClass = (col) => (col.align ? 'px-3' : 'pr-3');
 
+// ── Ekspor CSV ──────────────────────────────────────────────────────────────────
+const dayOf = (t) => String(t.date || '').slice(0, 10);
+const hasProofOf = (t) => !!(t.proofUrl || t.hasProof || t.paymentProofId);
+
+const EXPORT_COLUMNS = [
+  { key: 'tanggal', label: 'Tanggal', get: (t) => dayOf(t) },
+  { key: 'jam', label: 'Jam', get: (t) => t.time || '' },
+  { key: 'shift', label: 'Shift', get: (t) => (t.shift ? t.shift.charAt(0).toUpperCase() + t.shift.slice(1) : '') },
+  { key: 'id', label: 'ID transaksi', get: (t) => t.id },
+  { key: 'keterangan', label: 'Keterangan', get: (t) => t.title },
+  { key: 'kategori', label: 'Kategori', get: (t) => t.category },
+  { key: 'referensi', label: 'Referensi', get: (t) => t.referenceId },
+  { key: 'metode', label: 'Metode', get: (t) => methodLabel[t.paymentMethod || 'tunai'] || t.paymentMethod || '' },
+  { key: 'jenis', label: 'Jenis', get: (t) => (t.type === 'pengeluaran' ? 'Pengeluaran' : 'Pemasukan') },
+  {
+    key: 'nominal',
+    label: 'Nominal',
+    get: (t, o) => Number(t.amount || 0) * (o.minus && t.type === 'pengeluaran' ? -1 : 1)
+  },
+  { key: 'bukti', label: 'Bukti', get: (t) => (hasProofOf(t) ? 'Terlampir' : 'Tanpa nota') },
+  { key: 'tinjau', label: 'Perlu ditinjau', get: (t) => (t.isDuplicate ? 'Ya' : '') }
+];
+const COMPACT_COLUMNS = ['tanggal', 'jam', 'keterangan', 'metode', 'jenis', 'nominal'];
+
+function buildCsv(rows, cols, { sep, minus, totals }) {
+  const cell = (v) => {
+    if (typeof v === 'number') return sep === ';' ? String(v).replace('.', ',') : String(v);
+    let str = String(v ?? '');
+    if (/^[=+\-@]/.test(str)) str = `'${str}`; // cegah teks terbaca sebagai rumus di Excel
+    return str.includes(sep) || /["\n\r]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+  };
+  const lines = [cols.map((c) => cell(c.label)).join(sep)];
+  rows.forEach((t) => lines.push(cols.map((c) => cell(c.get(t, { minus }))).join(sep)));
+  if (totals) {
+    let masuk = 0;
+    let keluar = 0;
+    rows.forEach((t) => {
+      if (t.type === 'pengeluaran') keluar += Number(t.amount || 0);
+      else masuk += Number(t.amount || 0);
+    });
+    lines.push('');
+    lines.push([cell('Jumlah transaksi'), cell(rows.length)].join(sep));
+    lines.push([cell('Total pemasukan'), cell(masuk)].join(sep));
+    lines.push([cell('Total pengeluaran'), cell(keluar)].join(sep));
+    lines.push([cell('Kas bersih'), cell(masuk - keluar)].join(sep));
+  }
+  return lines.join('\r\n');
+}
+
+function saveCsv(csv, filename) {
+  const blob = new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }); // BOM agar Excel membaca UTF-8
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+const exportSelectCls =
+  'h-10 w-full rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] px-3 text-[13px] text-[var(--text-main)] outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--royal-300)]';
+const btnPrimaryCls =
+  'inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--royal-600)] px-4 text-sm font-semibold text-[var(--text-inverse)] outline-none transition-colors hover:opacity-90 focus-visible:ring-2 focus-visible:ring-[color:var(--royal-300)] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none';
+
+function OptSeg({ label, value, options, onChange }) {
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className="inline-flex w-full gap-1 rounded-xl border border-[var(--border-default)] bg-[var(--surface-muted)] p-1 shadow-[inset_0_2px_6px_rgba(15,23,42,0.07)] sm:w-auto"
+    >
+      {options.map((opt) => {
+        const active = value === opt.value;
+        return (
+          <button
+            key={opt.value}
+            type="button"
+            aria-pressed={active}
+            onClick={() => onChange(opt.value)}
+            className={`h-8 flex-1 cursor-pointer rounded-lg px-3 text-[13px] font-medium outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-[color:var(--royal-300)] motion-reduce:transition-none sm:flex-none ${active
+              ? 'bg-[var(--royal-600)] text-[var(--text-inverse)] shadow-sm'
+              : 'text-[var(--text-muted)] hover:text-[var(--text-main)]'
+              }`}
+          >
+            {opt.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function ScopeOption({ checked, onSelect, title, meta, children }) {
+  return (
+    <div
+      className={`rounded-xl border p-3 transition-colors motion-reduce:transition-none ${checked
+        ? 'border-[color:var(--royal-300)] bg-[var(--surface-muted)]'
+        : 'border-[var(--border-default)] bg-[var(--surface-card)]'
+        }`}
+    >
+      <label className="flex cursor-pointer items-center gap-3">
+        <input
+          type="radio"
+          name="export-scope"
+          checked={checked}
+          onChange={onSelect}
+          className="h-4 w-4 shrink-0 cursor-pointer accent-[var(--royal-600)]"
+        />
+        <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-3">
+          <span className="text-[13px] font-medium text-[var(--text-main)]">{title}</span>
+          {meta ? <span className="text-xs tabular-nums text-[var(--text-muted)]">{meta}</span> : null}
+        </span>
+      </label>
+      {checked && children ? <div className="mt-2 pl-7 text-xs text-[var(--text-muted)]">{children}</div> : null}
+    </div>
+  );
+}
+
+function ExportModal({ open, onClose, transactions, viewRows, viewDetail, viewSlug, defaultDay }) {
+  const [mounted, setMounted] = useState(false);
+  const [shown, setShown] = useState(false);
+  const dialogRef = useRef(null);
+  const closeRef = useRef(null);
+  const titleId = useId();
+
+  const [scope, setScope] = useState('tampilan'); // tampilan | rentang | semua
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [xShift, setXShift] = useState('semua');
+  const [xType, setXType] = useState('semua');
+  const [xMethod, setXMethod] = useState('semua');
+  const [xProof, setXProof] = useState('semua');
+  const [cols, setCols] = useState(() => Object.fromEntries(EXPORT_COLUMNS.map((c) => [c.key, true])));
+  const [sep, setSep] = useState(';');
+  const [order, setOrder] = useState('desc');
+  const [minus, setMinus] = useState(false);
+  const [totals, setTotals] = useState(false);
+  const [fileName, setFileName] = useState('');
+
+  // Fade + scale seperti modal bukti; tetap ter-mount selama animasi keluar.
+  useEffect(() => {
+    if (open) {
+      setMounted(true);
+      let id2;
+      const id1 = requestAnimationFrame(() => {
+        id2 = requestAnimationFrame(() => setShown(true));
+      });
+      return () => {
+        cancelAnimationFrame(id1);
+        cancelAnimationFrame(id2);
+      };
+    }
+    setShown(false);
+    const timer = setTimeout(() => setMounted(false), prefersReducedMotion() ? 0 : 200);
+    return () => clearTimeout(timer);
+  }, [open]);
+
+  // Setiap dibuka: mulai dari "sesuai tampilan" (atau "semua" bila tampilan kosong). Pilihan kolom & format diingat.
+  useEffect(() => {
+    if (!open) return;
+    setScope(viewRows.length ? 'tampilan' : 'semua');
+    setFrom(defaultDay);
+    setTo(defaultDay);
+    setXShift('semua');
+    setXType('semua');
+    setXMethod('semua');
+    setXProof('semua');
+    setFileName('');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  // Escape, fokus terjebak di dialog, scroll halaman dikunci, fokus dikembalikan setelah tutup.
+  useEffect(() => {
+    if (!open || !mounted) return undefined;
+    const previous = document.activeElement;
+    closeRef.current?.focus();
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const focusables = dialogRef.current?.querySelectorAll(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      );
+      if (!focusables?.length) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = previousOverflow;
+      if (previous instanceof HTMLElement) previous.focus();
+    };
+  }, [open, mounted, onClose]);
+
+  const [lo, hi] = from && to && from > to ? [to, from] : [from, to];
+
+  const rows = useMemo(() => {
+    let list = viewRows;
+    if (scope !== 'tampilan') {
+      list = transactions.filter((t) => {
+        if (scope === 'rentang') {
+          const day = dayOf(t);
+          if (!day || (lo && day < lo) || (hi && day > hi)) return false;
+        }
+        if (xShift !== 'semua' && t.shift !== xShift) return false;
+        if (xType !== 'semua' && t.type !== xType) return false;
+        if (xMethod !== 'semua' && (t.paymentMethod || 'tunai') !== xMethod) return false;
+        if (xProof === 'ada' && !hasProofOf(t)) return false;
+        if (xProof === 'tanpa' && hasProofOf(t)) return false;
+        return true;
+      });
+    }
+    const key = (t) => `${dayOf(t)} ${t.time || ''}`;
+    const sorted = [...list].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
+    return order === 'desc' ? sorted.reverse() : sorted;
+  }, [scope, viewRows, transactions, lo, hi, xShift, xType, xMethod, xProof, order]);
+
+  const selectedCols = EXPORT_COLUMNS.filter((c) => cols[c.key]);
+  const preview = useMemo(
+    () => (selectedCols.length ? buildCsv(rows.slice(0, 2), selectedCols, { sep, minus, totals: false }) : ''),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [rows, cols, sep, minus]
+  );
+
+  if (!mounted) return null;
+
+  const autoName =
+    scope === 'tampilan'
+      ? `riwayat-transaksi-${viewSlug}`
+      : scope === 'rentang'
+        ? `riwayat-transaksi-${[lo, hi].filter(Boolean).join('_') || 'rentang'}`
+        : 'riwayat-transaksi-semua';
+  const cleanName = fileName.replace(/[\\/:*?"<>|]+/g, '-').replace(/\.csv$/i, '').trim();
+  const canDownload = rows.length > 0 && selectedCols.length > 0;
+
+  const download = () => {
+    if (!canDownload) return;
+    saveCsv(buildCsv(rows, selectedCols, { sep, minus, totals }), `${cleanName || autoName}.csv`);
+    onClose();
+  };
+
+  const noMotion = prefersReducedMotion();
+  const fieldLabel = 'mb-1 block text-xs text-[var(--text-muted)]';
+  const sectionTitle = 'mb-2 text-[13px] font-semibold text-[var(--text-main)]';
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-transparent p-4 backdrop-blur-[2px]"
+      style={{ opacity: shown ? 1 : 0, transition: noMotion ? 'none' : 'opacity 180ms ease' }}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className={`${card} flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden !p-0 shadow-[0_16px_40px_-12px_rgba(15,23,42,0.18),0_6px_16px_-6px_rgba(15,23,42,0.10)]`}
+        style={{
+          transform: shown ? 'none' : 'translateY(8px) scale(0.95)',
+          transition: noMotion ? 'none' : `transform 260ms ${EASE_OUT}`
+        }}
+        onMouseDown={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] px-4 py-3 sm:px-5 sm:py-4">
+          <div className="min-w-0">
+            <h3 id={titleId} className="text-base font-semibold leading-6 text-[var(--text-main)]">
+              Ekspor ke CSV
+            </h3>
+            <p className="mt-0.5 text-xs leading-4 text-[var(--text-muted)]">Atur isi dan format file sebelum diunduh</p>
+          </div>
+          <button ref={closeRef} type="button" onClick={onClose} className={`${iconBtn} group shrink-0`} aria-label="Tutup">
+            <X {...ico} className={iconCls()} />
+          </button>
+        </div>
+
+        <div className="flex-1 space-y-5 overflow-y-auto px-4 py-4 sm:px-5">
+          <section>
+            <h4 className={sectionTitle}>Data yang diekspor</h4>
+            <div className="space-y-2">
+              <ScopeOption
+                checked={scope === 'tampilan'}
+                onSelect={() => setScope('tampilan')}
+                title="Sesuai tampilan saat ini"
+                meta={`${viewRows.length} transaksi`}
+              >
+                {viewDetail}. Termasuk pencarian dan filter lain yang sedang aktif.
+              </ScopeOption>
+              <ScopeOption
+                checked={scope === 'rentang'}
+                onSelect={() => setScope('rentang')}
+                title="Pilih rentang tanggal"
+                meta={scope === 'rentang' ? `${rows.length} transaksi` : ''}
+              >
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                  <label className="flex items-center gap-2">
+                    Dari
+                    <input
+                      type="date"
+                      value={from}
+                      onChange={(e) => setFrom(e.target.value)}
+                      className={`${exportSelectCls} w-auto`}
+                    />
+                  </label>
+                  <label className="flex items-center gap-2">
+                    Sampai
+                    <input
+                      type="date"
+                      value={to}
+                      onChange={(e) => setTo(e.target.value)}
+                      className={`${exportSelectCls} w-auto`}
+                    />
+                  </label>
+                </div>
+              </ScopeOption>
+              <ScopeOption
+                checked={scope === 'semua'}
+                onSelect={() => setScope('semua')}
+                title="Semua transaksi"
+                meta={`${transactions.length} transaksi`}
+              >
+                Seluruh riwayat, tanpa batas tanggal.
+              </ScopeOption>
+            </div>
+          </section>
+
+          {scope !== 'tampilan' && (
+            <section>
+              <h4 className={sectionTitle}>Saring lagi</h4>
+              <div className="grid grid-cols-2 gap-3">
+                <label>
+                  <span className={fieldLabel}>Shift</span>
+                  <select value={xShift} onChange={(e) => setXShift(e.target.value)} className={exportSelectCls}>
+                    <option value="semua">Semua shift</option>
+                    {SHIFT_OPTIONS.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  <span className={fieldLabel}>Jenis kas</span>
+                  <select value={xType} onChange={(e) => setXType(e.target.value)} className={exportSelectCls}>
+                    <option value="semua">Semua jenis</option>
+                    {TYPE_OPTIONS.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  <span className={fieldLabel}>Metode</span>
+                  <select value={xMethod} onChange={(e) => setXMethod(e.target.value)} className={exportSelectCls}>
+                    <option value="semua">Semua metode</option>
+                    {METHOD_OPTIONS.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  <span className={fieldLabel}>Bukti</span>
+                  <select value={xProof} onChange={(e) => setXProof(e.target.value)} className={exportSelectCls}>
+                    <option value="semua">Semua bukti</option>
+                    <option value="ada">Terlampir</option>
+                    <option value="tanpa">Tanpa nota</option>
+                  </select>
+                </label>
+              </div>
+            </section>
+          )}
+
+          <section>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <h4 className="text-[13px] font-semibold text-[var(--text-main)]">Kolom yang disertakan</h4>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setCols(Object.fromEntries(EXPORT_COLUMNS.map((c) => [c.key, true])))}
+                  className={`${linkBtn} text-[var(--royal-600)]`}
+                >
+                  Semua
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCols(Object.fromEntries(EXPORT_COLUMNS.map((c) => [c.key, COMPACT_COLUMNS.includes(c.key)])))
+                  }
+                  className={`${linkBtn} text-[var(--royal-600)]`}
+                >
+                  Ringkas
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3">
+              {EXPORT_COLUMNS.map((c) => (
+                <label key={c.key} className="flex cursor-pointer items-center gap-2 text-[13px] text-[var(--text-main)]">
+                  <input
+                    type="checkbox"
+                    checked={!!cols[c.key]}
+                    onChange={(e) => setCols((prev) => ({ ...prev, [c.key]: e.target.checked }))}
+                    className="h-4 w-4 cursor-pointer accent-[var(--royal-600)]"
+                  />
+                  {c.label}
+                </label>
+              ))}
+            </div>
+          </section>
+
+          <section>
+            <h4 className={sectionTitle}>Format file</h4>
+            <div className="space-y-3">
+              <div>
+                <span className={fieldLabel}>Pemisah kolom</span>
+                <OptSeg
+                  label="Pemisah kolom"
+                  value={sep}
+                  onChange={setSep}
+                  options={[
+                    { value: ';', label: 'Titik koma ( ; )' },
+                    { value: ',', label: 'Koma ( , )' }
+                  ]}
+                />
+                <p className="mt-1 text-xs text-[var(--text-muted)]">
+                  Excel berbahasa Indonesia biasanya membaca titik koma. Google Sheets membaca keduanya.
+                </p>
+              </div>
+              <div>
+                <span className={fieldLabel}>Urutan</span>
+                <OptSeg
+                  label="Urutan transaksi"
+                  value={order}
+                  onChange={setOrder}
+                  options={[
+                    { value: 'desc', label: 'Terbaru dulu' },
+                    { value: 'asc', label: 'Terlama dulu' }
+                  ]}
+                />
+              </div>
+              <div className="space-y-2">
+                <label className="flex cursor-pointer items-center gap-2 text-[13px] text-[var(--text-main)]">
+                  <input
+                    type="checkbox"
+                    checked={minus}
+                    onChange={(e) => setMinus(e.target.checked)}
+                    className="h-4 w-4 cursor-pointer accent-[var(--royal-600)]"
+                  />
+                  Tulis pengeluaran sebagai angka minus
+                </label>
+                <label className="flex cursor-pointer items-center gap-2 text-[13px] text-[var(--text-main)]">
+                  <input
+                    type="checkbox"
+                    checked={totals}
+                    onChange={(e) => setTotals(e.target.checked)}
+                    className="h-4 w-4 cursor-pointer accent-[var(--royal-600)]"
+                  />
+                  Tambahkan ringkasan total di bagian bawah
+                </label>
+              </div>
+              <label className="block">
+                <span className={fieldLabel}>Nama file</span>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={fileName}
+                    onChange={(e) => setFileName(e.target.value)}
+                    placeholder={autoName}
+                    className={exportSelectCls}
+                  />
+                  <span className="shrink-0 text-[13px] text-[var(--text-muted)]">.csv</span>
+                </div>
+              </label>
+            </div>
+          </section>
+
+          <section>
+            <h4 className={sectionTitle}>Contoh isi file</h4>
+            <pre className="max-h-28 overflow-auto rounded-xl border border-[var(--border-default)] bg-[var(--surface-muted)] p-3 font-mono text-[11px] leading-5 text-[var(--text-main)] shadow-[inset_0_2px_6px_rgba(15,23,42,0.07)]">
+              {selectedCols.length ? preview : 'Pilih minimal satu kolom.'}
+            </pre>
+          </section>
+        </div>
+
+        <div className="flex flex-col gap-3 border-t border-[var(--border-subtle)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+          <p className="text-xs tabular-nums text-[var(--text-muted)]">
+            {rows.length} transaksi · {selectedCols.length} kolom
+          </p>
+          <div className="flex items-center justify-end gap-2">
+            <button type="button" onClick={onClose} className={`${btnSecondary} h-10 px-4`}>
+              Batal
+            </button>
+            <button type="button" onClick={download} disabled={!canDownload} className={`${btnPrimaryCls} group`}>
+              <Download {...ico} className={iconCls()} />
+              Unduh CSV
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
 export default function HistoryPage({
   transactions,
   userRole = 'Pemilik',
@@ -189,6 +753,21 @@ export default function HistoryPage({
   const [filterType, setFilterType] = useState('semua');
   const [filterMethod, setFilterMethod] = useState('semua');
   const [filterShift, setFilterShift] = useState('semua');
+  // Tampil per hari. Awalnya hari ini; kalau belum ada transaksi hari ini, buka hari terakhir yang ada datanya.
+  const todayKey = toKey(new Date());
+  const [dateMode, setDateMode] = useState('hari'); // hari | 7-hari | bulan-ini | semua
+  const [selectedDay, setSelectedDay] = useState(() => {
+    const today = toKey(new Date());
+    const latest = transactions.reduce((max, t) => {
+      const d = String(t.date || '').slice(0, 10);
+      return d > max ? d : max;
+    }, '');
+    return transactions.some((t) => String(t.date || '').slice(0, 10) === today) ? today : latest || today;
+  });
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(PAGE_SIZES[0]);
+  const listTopRef = useRef(null);
+  const [exportOpen, setExportOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedProofModal, setSelectedProofModal] = useState(null);
   const [modalShown, setModalShown] = useState(false);
@@ -251,9 +830,24 @@ export default function HistoryPage({
   });
 
   const q = searchQuery.trim().toLowerCase();
+  const dateRange = useMemo(
+    () => (dateMode === 'hari' ? [selectedDay, selectedDay] : dateRangeOf(dateMode === 'semua' ? '' : dateMode)),
+    [dateMode, selectedDay]
+  );
+  const latestDay = useMemo(
+    () =>
+      transactions.reduce((max, t) => {
+        const d = String(t.date || '').slice(0, 10);
+        return d > max ? d : max;
+      }, ''),
+    [transactions]
+  );
   const baseFiltered = useMemo(
     () =>
       transactions.filter((trx) => {
+        // Saat mencari, tanggal diabaikan supaya ID/nama tetap ketemu walau lupa harinya.
+        const day = String(trx.date || '').slice(0, 10);
+        const matchDate = !dateRange || !!q || (day >= dateRange[0] && day <= dateRange[1]);
         const matchType = filterType === 'semua' || trx.type === filterType;
         const matchMethod = filterMethod === 'semua' || (trx.paymentMethod || 'tunai') === filterMethod;
         const matchShift = filterShift === 'semua' || trx.shift === filterShift;
@@ -261,9 +855,9 @@ export default function HistoryPage({
           .filter(Boolean)
           .join(' ')
           .toLowerCase();
-        return matchType && matchMethod && matchShift && (!q || haystack.includes(q));
+        return matchDate && matchType && matchMethod && matchShift && (!q || haystack.includes(q));
       }),
-    [transactions, filterType, filterMethod, filterShift, q]
+    [transactions, filterType, filterMethod, filterShift, q, dateRange]
   );
 
   const visibleColumns = useMemo(
@@ -308,6 +902,17 @@ export default function HistoryPage({
       return sort.dir === 'asc' ? cmp : -cmp;
     });
   }, [baseFiltered, columnFilters, sort, visibleColumns]);
+
+  // Daftar dibagi per halaman (10/15/20 transaksi). Ganti filter, urutan, atau jumlah per halaman → kembali ke halaman 1.
+  useEffect(() => {
+    setPage(1);
+  }, [dateMode, selectedDay, filterShift, filterType, filterMethod, q, columnFilters, sort, pageSize]);
+  const totalPages = Math.max(1, Math.ceil(filteredTransactions.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const shownTransactions = useMemo(
+    () => filteredTransactions.slice((currentPage - 1) * pageSize, currentPage * pageSize),
+    [filteredTransactions, currentPage, pageSize]
+  );
 
   // Ringkasan hero mengikuti hasil filter, jadi angka dan bar ikut bergerak saat filter diubah.
   const stats = useMemo(() => {
@@ -420,10 +1025,11 @@ export default function HistoryPage({
 
   const activeChips = Object.entries(columnFilters).filter(([, value]) => value);
 
-  // Panel "Filter & urutkan" (di bawah lg): jumlah pengaturan yang sedang aktif
+  // Tombol "Filter lain": jumlah pengaturan di dalam panel yang sedang aktif
   const activeFilterCount =
     activeChips.length +
-    [filterType, filterMethod, filterShift].filter((v) => v !== 'semua').length +
+    (dateMode !== 'hari' ? 1 : 0) +
+    [filterType, filterMethod].filter((v) => v !== 'semua').length +
     (sort.key ? 1 : 0);
   const sortOptions = visibleColumns
     .filter((col) => !col.noSort && typeof col.sort === 'function')
@@ -433,6 +1039,40 @@ export default function HistoryPage({
   const filterText = (key) => COLUMNS.find((col) => col.key === key)?.label || key;
 
   const noMotion = prefersReducedMotion();
+
+  const goToPage = (n) => {
+    setPage(Math.min(Math.max(1, n), totalPages));
+    listTopRef.current?.scrollIntoView({ behavior: noMotion ? 'auto' : 'smooth', block: 'start' });
+  };
+
+  // Nomor halaman yang ditampilkan: awal, akhir, dan sekitar halaman aktif (… untuk bagian yang dilewati)
+  const pageNumbers = (() => {
+    const nums = [...new Set([1, totalPages, currentPage - 1, currentPage, currentPage + 1])]
+      .filter((n) => n >= 1 && n <= totalPages)
+      .sort((a, b) => a - b);
+    const out = [];
+    nums.forEach((n, i) => {
+      if (i && n - nums[i - 1] > 1) out.push(`gap-${n}`);
+      out.push(n);
+    });
+    return out;
+  })();
+
+  // Keterangan tampilan saat ini, dipakai pilihan "Sesuai tampilan" di modal ekspor
+  const shiftName =
+    filterShift === 'semua'
+      ? 'Semua shift'
+      : `Shift ${SHIFT_OPTIONS.find((o) => o.value === filterShift)?.label ?? filterShift}`;
+  const viewDetail = `${q ? 'Hasil pencarian (semua tanggal)' : dateMode === 'hari' ? fmtDay(selectedDay) : RANGE_LABEL[dateMode]} · ${shiftName}`;
+  const viewSlug = q ? 'pencarian' : dateMode === 'hari' ? selectedDay : dateMode;
+
+  const emptyAction = q
+    ? null
+    : dateMode === 'hari' && latestDay && latestDay !== selectedDay
+      ? { label: `Buka tanggal terakhir (${fmtDay(latestDay)})`, run: () => setSelectedDay(latestDay) }
+      : dateMode !== 'semua' && transactions.length > 0
+        ? { label: 'Lihat semua tanggal', run: () => setDateMode('semua') }
+        : null;
 
   return (
     <div className="space-y-3 sm:space-y-5">
@@ -610,55 +1250,165 @@ export default function HistoryPage({
       <section className="card min-w-0 max-sm:!p-3" style={reveal(5)}>
         <CardHeader
           title="Daftar transaksi"
-          hint={`${filteredTransactions.length} dari ${transactions.length} transaksi`}
+          hint={`${filteredTransactions.length} dari ${transactions.length} transaksi${q ? ' · pencarian mencakup semua tanggal' : ''}`}
           right={
-            <div className="w-full min-w-0 sm:w-auto">
-              <TxSearch
-                value={searchQuery}
-                onChange={setSearchQuery}
-                label="Cari transaksi"
-                placeholder="Cari transaksi atau ID"
-              />
+            <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto">
+              <div className="min-w-0 flex-1 sm:flex-none">
+                <TxSearch
+                  value={searchQuery}
+                  onChange={setSearchQuery}
+                  label="Cari transaksi"
+                  placeholder="Cari transaksi atau ID"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => setExportOpen(true)}
+                aria-label="Ekspor ke CSV"
+                className={`${btnSecondary} group h-10 shrink-0 px-3`}
+              >
+                <Download {...ico} className={iconCls()} />
+                <span className="max-sm:hidden">Ekspor CSV</span>
+              </button>
             </div>
           }
         />
 
-        {/* Panel "Filter & urutkan": bisa dilipat di bawah lg, selalu tampil mulai lg */}
-        <button
-          type="button"
-          onClick={() => setPanelOpen((o) => !o)}
-          aria-expanded={panelOpen}
-          aria-controls={panelId}
-          className={`group flex h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] px-3 text-[13px] font-medium text-[var(--text-main)] outline-none transition-colors hover:bg-[var(--surface-muted)] focus-visible:ring-2 focus-visible:ring-[color:var(--royal-300)] motion-reduce:transition-none lg:hidden`}
-        >
-          <span className="flex items-center gap-2">
+        {/* Filter utama: tanggal + shift. Filter lainnya dilipat supaya tampilan tetap bersih. */}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          {dateMode === 'hari' ? (
+            <div className="flex w-full items-center gap-2 sm:w-auto">
+              <div className="flex flex-1 items-center rounded-xl border border-[var(--border-default)] bg-[var(--surface-muted)] p-0 shadow-[inset_0_2px_6px_rgba(15,23,42,0.07)] sm:flex-none">
+                <button
+                  type="button"
+                  onClick={() => setSelectedDay((d) => shiftDay(d, -1))}
+                  aria-label="Hari sebelumnya"
+                  className={STEP_BTN}
+                >
+                  <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                </button>
+                <label className="relative flex h-10 min-w-0 flex-1 cursor-pointer items-center justify-center gap-2 px-1 text-[13px] font-medium text-[var(--text-main)] sm:min-w-[13.5rem]">
+                  <span className="truncate">{fmtDay(selectedDay)}</span>
+                  {(selectedDay === todayKey || selectedDay === shiftDay(todayKey, -1)) && (
+                    <span className="rounded-full bg-[var(--royal-600)] px-2 text-[11px] font-semibold leading-5 text-[var(--text-inverse)]">
+                      {selectedDay === todayKey ? 'Hari ini' : 'Kemarin'}
+                    </span>
+                  )}
+                  <input
+                    type="date"
+                    value={selectedDay}
+                    max={todayKey}
+                    aria-label="Pilih tanggal"
+                    onChange={(e) => e.target.value && setSelectedDay(e.target.value)}
+                    onClick={(e) => {
+                      try {
+                        e.currentTarget.showPicker?.();
+                      } catch {
+                        /* browser tanpa showPicker: input tetap bisa dipakai manual */
+                      }
+                    }}
+                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setSelectedDay((d) => shiftDay(d, 1))}
+                  disabled={selectedDay >= todayKey}
+                  aria-label="Hari berikutnya"
+                  className={STEP_BTN}
+                >
+                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+              {selectedDay !== todayKey && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedDay(todayKey)}
+                  className={`${btnSecondary} h-10 shrink-0 px-3`}
+                >
+                  Hari ini
+                </button>
+              )}
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setDateMode('hari')}
+              aria-label={`${RANGE_LABEL[dateMode]}, ketuk untuk kembali per hari`}
+              className="inline-flex h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-xl border border-[color:var(--royal-300)] bg-[var(--surface-muted)] px-3 text-[13px] font-medium text-[var(--text-main)] outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--royal-300)] sm:w-auto sm:justify-center"
+            >
+              {RANGE_LABEL[dateMode]}
+              <X className="h-3.5 w-3.5 text-[var(--text-muted)]" aria-hidden="true" />
+            </button>
+          )}
+
+          <div
+            role="group"
+            aria-label="Filter shift"
+            className="inline-flex w-full gap-1 rounded-xl border border-[var(--border-default)] bg-[var(--surface-muted)] p-1 shadow-[inset_0_2px_6px_rgba(15,23,42,0.07)] sm:w-auto"
+          >
+            {SHIFT_TABS.map((opt) => {
+              const active = filterShift === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setFilterShift(opt.value)}
+                  className={`h-8 flex-1 cursor-pointer rounded-lg px-4 text-[13px] font-medium outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-[color:var(--royal-300)] motion-reduce:transition-none sm:flex-none ${active
+                    ? 'bg-[var(--royal-600)] text-[var(--text-inverse)] shadow-sm'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-main)]'
+                    }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setPanelOpen((o) => !o)}
+            aria-expanded={panelOpen}
+            aria-controls={panelId}
+            className="group inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] px-3 text-[13px] font-medium text-[var(--text-main)] outline-none transition-colors hover:bg-[var(--surface-muted)] focus-visible:ring-2 focus-visible:ring-[color:var(--royal-300)] motion-reduce:transition-none sm:ml-auto sm:w-auto"
+          >
             <SlidersHorizontal className={`h-4 w-4 text-[var(--royal-600)] ${ICON_HOVER}`} aria-hidden="true" />
-            {'Filter & urutkan'}
+            Filter lain
             {activeFilterCount > 0 && (
               <span className="rounded-full bg-[var(--royal-600)] px-1.5 text-[11px] font-semibold leading-5 tabular-nums text-[var(--text-inverse)]">
                 {activeFilterCount}
               </span>
             )}
-          </span>
-          <ChevronDown
-            className={`h-4 w-4 shrink-0 text-[var(--text-muted)] transition-transform duration-300 motion-reduce:transition-none ${panelOpen ? 'rotate-180' : ''}`}
-            aria-hidden="true"
-          />
-        </button>
+            <ChevronDown
+              className={`h-4 w-4 shrink-0 text-[var(--text-muted)] transition-transform duration-300 motion-reduce:transition-none ${panelOpen ? 'rotate-180' : ''}`}
+              aria-hidden="true"
+            />
+          </button>
+        </div>
 
-        <div id={panelId} className={`${panelOpen ? 'mt-3 block' : 'hidden'} lg:mt-0 lg:block`}>
-          {/* Filter cepat */}
+        <div id={panelId} className={panelOpen ? 'mt-3 block' : 'hidden'}>
+          <div className="mb-3 flex flex-wrap items-center gap-2" role="group" aria-label="Rentang tanggal">
+            <span className="text-xs font-medium text-[var(--text-muted)]">Lihat rentang:</span>
+            {RANGE_PILLS.map((key) => {
+              const active = dateMode === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setDateMode(active ? 'hari' : key)}
+                  className={`min-h-8 cursor-pointer rounded-full border px-3 text-xs font-medium outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-[color:var(--royal-300)] motion-reduce:transition-none ${active
+                    ? 'border-[var(--royal-600)] bg-[var(--royal-600)] text-[var(--text-inverse)]'
+                    : 'border-[var(--border-default)] bg-[var(--surface-card)] text-[var(--text-main)] hover:bg-[var(--surface-muted)]'
+                    }`}
+                >
+                  {RANGE_LABEL[key]}
+                </button>
+              );
+            })}
+          </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <GlowPill field>
-              <ColumnFilterSelect
-                label="shift"
-                ariaLabel="Filter shift"
-                value={filterShift === 'semua' ? '' : filterShift}
-                options={SHIFT_OPTIONS}
-                onChange={(value) => setFilterShift(value || 'semua')}
-                size="md"
-              />
-            </GlowPill>
             <GlowPill field>
               <ColumnFilterSelect
                 label="metode"
@@ -679,24 +1429,22 @@ export default function HistoryPage({
                 size="md"
               />
             </GlowPill>
+            {filterColumns.map((col) => (
+              <GlowPill field key={col.key}>
+                <ColumnFilterSelect
+                  label={col.label.toLowerCase()}
+                  ariaLabel={`Filter ${col.label}`}
+                  value={columnFilters[col.key] || ''}
+                  options={columnOptions[col.key] || []}
+                  onChange={(value) => setColumnFilters((prev) => ({ ...prev, [col.key]: value }))}
+                  size="md"
+                />
+              </GlowPill>
+            ))}
           </div>
 
-          {/* Filter kolom + urutan: pengganti header tabel di bawah lg */}
-          <div className="mt-3 space-y-3 lg:hidden">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              {filterColumns.map((col) => (
-                <GlowPill field key={col.key}>
-                  <ColumnFilterSelect
-                    label={col.label.toLowerCase()}
-                    ariaLabel={`Filter ${col.label}`}
-                    value={columnFilters[col.key] || ''}
-                    options={columnOptions[col.key] || []}
-                    onChange={(value) => setColumnFilters((prev) => ({ ...prev, [col.key]: value }))}
-                    size="md"
-                  />
-                </GlowPill>
-              ))}
-            </div>
+          {/* Urutan: di layar lebar cukup klik judul kolom tabel */}
+          <div className="mt-3 lg:hidden">
             <div className="flex items-center gap-2">
               <GlowPill field className="min-w-0 flex-1">
                 <ColumnFilterSelect
@@ -755,14 +1503,24 @@ export default function HistoryPage({
           </div>
         )}
 
-        <div className="mt-4">
+        <div ref={listTopRef} className="mt-4 scroll-mt-24">
           {filteredTransactions.length === 0 ? (
-            <EmptyNote>Tidak ada transaksi yang cocok dengan filter atau kata kunci</EmptyNote>
+            <EmptyNote>
+              Tidak ada transaksi yang cocok dengan filter atau kata kunci
+              {emptyAction && (
+                <>
+                  {' '}
+                  <button type="button" onClick={emptyAction.run} className={`${linkBtn} text-[var(--royal-600)]`}>
+                    {emptyAction.label}
+                  </button>
+                </>
+              )}
+            </EmptyNote>
           ) : (
             <>
               {/* Di bawah lg: kartu per transaksi, tabel mulai lg */}
               <ul className="space-y-3 lg:hidden" aria-label="Daftar transaksi">
-                {filteredTransactions.map((trx) => {
+                {shownTransactions.map((trx) => {
                   const isExp = trx.type === 'pengeluaran';
                   const MethodIcon = methodIcon[trx.paymentMethod || 'tunai'] || methodIcon.tunai;
                   const chip =
@@ -770,7 +1528,7 @@ export default function HistoryPage({
                   return (
                     <li
                       key={trx.id}
-                      className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] p-2.5 sm:p-3"
+                      className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] p-2.5 shadow-[inset_0_2px_6px_rgba(15,23,42,0.07)] sm:p-3"
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
@@ -846,35 +1604,35 @@ export default function HistoryPage({
                                 </button>
                               )}
                               {confirmDeleteId === trx.id ? (
-                              <span className="inline-flex items-center gap-1 text-[13px]">
+                                <span className="inline-flex items-center gap-1 text-[13px]">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      onDeleteTransaction(trx.id);
+                                      setConfirmDeleteId(null);
+                                    }}
+                                    className={`${linkBtn} text-[var(--cash-out)] hover:bg-[var(--cash-out-light)]`}
+                                  >
+                                    Hapus
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteId(null)}
+                                    className={`${linkBtn} text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text-main)]`}
+                                  >
+                                    Batal
+                                  </button>
+                                </span>
+                              ) : (
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    onDeleteTransaction(trx.id);
-                                    setConfirmDeleteId(null);
-                                  }}
-                                  className={`${linkBtn} text-[var(--cash-out)] hover:bg-[var(--cash-out-light)]`}
+                                  onClick={() => setConfirmDeleteId(trx.id)}
+                                  className={`${iconBtn} group`}
+                                  aria-label={`Hapus transaksi ${trx.id}`}
                                 >
-                                  Hapus
+                                  <Trash2 {...ico} className={iconCls()} />
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteId(null)}
-                                  className={`${linkBtn} text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text-main)]`}
-                                >
-                                  Batal
-                                </button>
-                              </span>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteId(trx.id)}
-                                className={`${iconBtn} group`}
-                                aria-label={`Hapus transaksi ${trx.id}`}
-                              >
-                                <Trash2 {...ico} className={iconCls()} />
-                              </button>
-                            )}
+                              )}
                             </div>
                           )}
                         </div>
@@ -884,7 +1642,7 @@ export default function HistoryPage({
                 })}
               </ul>
 
-              <div className="hidden overflow-x-auto lg:block">
+              <div className="hidden overflow-x-auto rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] px-3 shadow-[inset_0_2px_6px_rgba(15,23,42,0.07)] lg:block">
                 <table className="w-full min-w-[900px] text-left text-sm">
                   <caption className="sr-only">Riwayat transaksi sesuai filter dan urutan terpilih</caption>
                   <thead>
@@ -923,27 +1681,9 @@ export default function HistoryPage({
                         );
                       })}
                     </tr>
-                    <tr className="text-xs">
-                      {visibleColumns.map((col) => (
-                        <th key={col.key} scope="col" className={`pb-2 font-normal ${padClass(col)} ${alignClass(col)}`}>
-                          {col.noFilter ? null : (
-                            <GlowPill field radius="0.5rem">
-                              <ColumnFilterSelect
-                                label={col.label.toLowerCase()}
-                                value={columnFilters[col.key] || ''}
-                                options={columnOptions[col.key] || []}
-                                onChange={(value) =>
-                                  setColumnFilters((prev) => ({ ...prev, [col.key]: value }))
-                                }
-                              />
-                            </GlowPill>
-                          )}
-                        </th>
-                      ))}
-                    </tr>
                   </thead>
                   <tbody>
-                    {filteredTransactions.map((trx) => {
+                    {shownTransactions.map((trx) => {
                       const isExp = trx.type === 'pengeluaran';
                       const MethodIcon = methodIcon[trx.paymentMethod || 'tunai'] || methodIcon.tunai;
                       return (
@@ -1029,35 +1769,35 @@ export default function HistoryPage({
                                   </button>
                                 )}
                                 {confirmDeleteId === trx.id ? (
-                                <span className="inline-flex items-center gap-2 text-[13px]">
+                                  <span className="inline-flex items-center gap-2 text-[13px]">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        onDeleteTransaction(trx.id);
+                                        setConfirmDeleteId(null);
+                                      }}
+                                      className={`${linkBtn} text-[var(--cash-out)] hover:bg-[var(--cash-out-light)]`}
+                                    >
+                                      Hapus
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteId(null)}
+                                      className={`${linkBtn} text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text-main)]`}
+                                    >
+                                      Batal
+                                    </button>
+                                  </span>
+                                ) : (
                                   <button
                                     type="button"
-                                    onClick={() => {
-                                      onDeleteTransaction(trx.id);
-                                      setConfirmDeleteId(null);
-                                    }}
-                                    className={`${linkBtn} text-[var(--cash-out)] hover:bg-[var(--cash-out-light)]`}
+                                    onClick={() => setConfirmDeleteId(trx.id)}
+                                    className={`${iconBtn} group`}
+                                    aria-label={`Hapus transaksi ${trx.id}`}
                                   >
-                                    Hapus
+                                    <Trash2 {...ico} className={iconCls()} />
                                   </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setConfirmDeleteId(null)}
-                                    className={`${linkBtn} text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text-main)]`}
-                                  >
-                                    Batal
-                                  </button>
-                                </span>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteId(trx.id)}
-                                  className={`${iconBtn} group`}
-                                  aria-label={`Hapus transaksi ${trx.id}`}
-                                >
-                                  <Trash2 {...ico} className={iconCls()} />
-                                </button>
-                              )}
+                                )}
                               </div>
                             </td>
                           )}
@@ -1067,10 +1807,97 @@ export default function HistoryPage({
                   </tbody>
                 </table>
               </div>
+
+              {filteredTransactions.length > PAGE_SIZES[0] && (
+                <nav
+                  aria-label="Halaman daftar transaksi"
+                  className="mt-4 flex flex-col gap-3 border-t border-[var(--border-subtle)] pt-4 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[var(--text-muted)]">
+                    <p className="tabular-nums">
+                      Menampilkan {(currentPage - 1) * pageSize + 1}–
+                      {Math.min(filteredTransactions.length, currentPage * pageSize)} dari {filteredTransactions.length}
+                    </p>
+                    <label className="flex items-center gap-2">
+                      Per halaman
+                      <select
+                        value={pageSize}
+                        onChange={(e) => setPageSize(Number(e.target.value))}
+                        className="h-8 cursor-pointer rounded-lg border border-[var(--border-default)] bg-[var(--surface-card)] px-2 text-xs text-[var(--text-main)] outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--royal-300)]"
+                      >
+                        {PAGE_SIZES.map((n) => (
+                          <option key={n} value={n}>
+                            {n}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+
+                  {totalPages > 1 && (
+                    <div className="flex items-center justify-between gap-2 sm:justify-end">
+                      <button
+                        type="button"
+                        disabled={currentPage <= 1}
+                        onClick={() => goToPage(currentPage - 1)}
+                        className={`${btnSecondary} group h-9 px-3 disabled:cursor-not-allowed disabled:opacity-50`}
+                      >
+                        <ChevronLeft {...ico} className="h-4 w-4" />
+                        Sebelumnya
+                      </button>
+                      <span className="px-1 text-xs tabular-nums text-[var(--text-muted)] sm:hidden">
+                        Hal {currentPage} / {totalPages}
+                      </span>
+                      <div className="hidden items-center gap-1 sm:flex">
+                        {pageNumbers.map((item) =>
+                          typeof item === 'number' ? (
+                            <button
+                              key={item}
+                              type="button"
+                              onClick={() => goToPage(item)}
+                              aria-label={`Halaman ${item}`}
+                              aria-current={item === currentPage ? 'page' : undefined}
+                              className={`grid h-9 min-w-9 cursor-pointer place-items-center rounded-lg px-2 text-[13px] font-medium tabular-nums outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[color:var(--royal-300)] motion-reduce:transition-none ${item === currentPage
+                                ? 'bg-[var(--royal-600)] text-[var(--text-inverse)]'
+                                : 'text-[var(--text-main)] hover:bg-[var(--surface-muted)]'
+                                }`}
+                            >
+                              {item}
+                            </button>
+                          ) : (
+                            <span key={item} aria-hidden="true" className="px-1 text-xs text-[var(--text-muted)]">
+                              …
+                            </span>
+                          )
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={currentPage >= totalPages}
+                        onClick={() => goToPage(currentPage + 1)}
+                        className={`${btnSecondary} group h-9 px-3 disabled:cursor-not-allowed disabled:opacity-50`}
+                      >
+                        Berikutnya
+                        <ChevronRight {...ico} className="h-4 w-4" />
+                      </button>
+                    </div>
+                  )}
+                </nav>
+              )}
             </>
           )}
         </div>
       </section>
+
+      <ExportModal
+        open={exportOpen}
+        onClose={() => setExportOpen(false)}
+        transactions={transactions}
+        viewRows={filteredTransactions}
+        viewDetail={viewDetail}
+        viewSlug={viewSlug}
+        defaultDay={dateMode === 'hari' ? selectedDay : latestDay || todayKey}
+      />
 
       {/* Modal bukti ukuran penuh */}
       {selectedProofModal &&
