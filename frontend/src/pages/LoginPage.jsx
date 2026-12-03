@@ -118,9 +118,9 @@ export default function LoginPage({ onLoginSuccess, onReveal, onDone }) {
     if (phase !== 'login' || isSubmitting) return;
     setError('');
 
-    const cleanUser = username.trim().toLowerCase();
+    const cleanUser = username.trim();
     if (!cleanUser || !password.trim()) {
-      setError('Masukkan username/nama dan password');
+      setError('Masukkan nama/username dan password');
       return;
     }
 
@@ -223,7 +223,7 @@ export default function LoginPage({ onLoginSuccess, onReveal, onDone }) {
 
                     <div>
                       <label htmlFor="username" className={label}>
-                        Username
+                        Nama atau Username
                       </label>
                       <div className="relative">
                         <User
@@ -241,7 +241,7 @@ export default function LoginPage({ onLoginSuccess, onReveal, onDone }) {
                             setUsername(e.target.value);
                             setDetectedUser(null);
                           }}
-                          placeholder="owner atau karyawan"
+                          placeholder="Nama, nama lengkap, atau username"
                           className={`${field} pl-9`}
                         />
                       </div>
