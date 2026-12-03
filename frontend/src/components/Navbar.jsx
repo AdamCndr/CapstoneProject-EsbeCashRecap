@@ -3,6 +3,7 @@ import {
   ChevronLeft,
   History,
   LayoutDashboard,
+  Lock,
   LogOut,
   Paperclip,
   PenLine,
@@ -72,6 +73,7 @@ const ALL_NAV = [
   { key: 'ocr', label: 'Konfirmasi OCR', Icon: ScanText, roles: ['Karyawan', 'Pemilik'] },
   { key: 'upload', label: 'Unggah bukti', Icon: Paperclip, roles: ['Karyawan', 'Pemilik'] },
   { key: 'history', label: 'Riwayat', Icon: History, roles: ['Karyawan', 'Pemilik'] },
+  { key: 'close-session', label: 'Tutup sesi', Icon: Lock, roles: ['Karyawan'] },
   { key: 'users', label: 'Manajemen akun', Icon: UserCog, roles: ['Pemilik'] }
 ];
 

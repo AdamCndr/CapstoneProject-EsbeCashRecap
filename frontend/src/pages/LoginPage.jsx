@@ -3,7 +3,7 @@ import { ArrowLeft, ArrowRight, Camera, Eye, EyeOff, Lock, ShieldCheck, Store, U
 import { btnPrimary, btnSecondary, card, field, hint, ico, label, motion, Notice } from '../lib/ui';
 import { usePageReveal } from '../lib/motion';
 import ShiftSwitch from '../components/ui/ShiftSwitch';
-import { loginRequest, setStoredToken } from '../services/api';
+import { loginRequest, setStoredToken, startSessionRequest } from '../services/api';
 import GridSpinner from '../components/GridSpinner';
 
 const EXIT_MS = 450; // login memudar keluar
@@ -153,6 +153,7 @@ export default function LoginPage({ onLoginSuccess, onReveal, onDone }) {
   const handleConfirmShift = (e) => {
     e.preventDefault();
     if (!detectedUser) return;
+    startSessionRequest({ shift: selectedShift }).catch(() => {});
     startTransition({ ...detectedUser, shift: selectedShift });
   };
 
