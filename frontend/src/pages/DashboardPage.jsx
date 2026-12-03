@@ -813,7 +813,8 @@ const SHIFT_COLORS = {
 const METHOD_ICONS = {
   tunai: Banknote,
   qris: QrCode,
-  transfer: Landmark
+  transfer: QrCode,
+  'non-tunai': QrCode
 };
 
 // ── Daftar transaksi versi mobile/tablet (<lg): kartu + filter/urut dalam panel lipat ──
@@ -1149,6 +1150,8 @@ export default function DashboardPage({
   const qrisVal = useBackendSummary ? Number(dashboardSummary.per_metode?.qris?.pemasukan ?? localQrisVal) : localQrisVal;
   const transferVal = useBackendSummary ? Number(dashboardSummary.per_metode?.transfer?.pemasukan ?? localTransferVal) : localTransferVal;
 
+  const nonTunaiVal = qrisVal + transferVal + (useBackendSummary ? Number(dashboardSummary.per_metode?.['non-tunai']?.pemasukan ?? 0) : 0);
+
   const pctTunai = totalMasuk > 0 ? Math.round((tunaiVal / totalMasuk) * 100) : 0;
   const pctNonTunai = totalMasuk > 0 ? 100 - pctTunai : 0;
 
@@ -1202,8 +1205,7 @@ export default function DashboardPage({
   // Pemasukan per metode
   const methodRows = [
     { key: 'tunai', label: 'Tunai', icon: Banknote, val: tunaiVal, color: 'var(--amber-500)' },
-    { key: 'qris', label: 'QRIS', icon: QrCode, val: qrisVal, color: 'var(--royal-600)' },
-    { key: 'transfer', label: 'Transfer', icon: Landmark, val: transferVal, color: 'var(--chart-transfer)' }
+    { key: 'non-tunai', label: 'Non-Tunai', icon: QrCode, val: nonTunaiVal, color: 'var(--royal-600)' }
   ].map((m) => ({ ...m, pct: totalMasuk > 0 ? Math.round((m.val / totalMasuk) * 100) : 0 }));
 
   // Pengeluaran per kategori (5 teratas, sisanya digabung)
@@ -1490,8 +1492,8 @@ export default function DashboardPage({
         </div>
       </section>
 
-      {/* ROW A: ARUS KAS + PERLU DICEK */}
-      <section className="grid grid-cols-1 gap-3 sm:gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      {/* ROW A: ARUS KAS */}
+      <section className="grid grid-cols-1 gap-3 sm:gap-5">
         <div className="card min-w-0" style={reveal(5)}>
           <CardHeader
             title="Arus kas"
@@ -1751,80 +1753,6 @@ export default function DashboardPage({
           </figure>
         </div>
 
-        <div className="card flex min-w-0 flex-col" style={reveal(6)}>
-          <CardHeader
-            title="Perlu dicek"
-            hint="Transaksi tanpa bukti nota"
-            right={nbCount > 0 ? <span className="tag h-fit">{nbCount} transaksi</span> : null}
-          />
-          {nbCount === 0 ? (
-            <div className="flex-1 grid place-items-center text-center py-8">
-              <div>
-                <Paperclip className="w-6 h-6 mx-auto text-[var(--cash-in)]" />
-                <p className="text-sm font-medium text-[var(--text-main)] mt-2">Semua transaksi punya nota</p>
-                <p className="text-xs text-[var(--text-muted)] mt-0.5">Tidak ada yang perlu dicek.</p>
-              </div>
-            </div>
-          ) : (
-            <div className="flex-1 flex flex-col justify-between gap-4">
-              <ul className="divide-y divide-[var(--border-subtle)]">
-                {tanpaNota.slice(0, 4).map((t) => (
-                  <li
-                    key={t.id}
-                    role="button"
-                    tabIndex={0}
-                    aria-label={`Lihat ${t.title} di tabel rincian`}
-                    onClick={() => reviewNota(t.id)}
-                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); reviewNota(t.id); } }}
-                    className="-mx-2 flex cursor-pointer items-center justify-between gap-3 rounded-lg px-2 py-2.5 outline-none transition-all duration-200 hover:bg-[var(--surface-muted)] focus-visible:ring-2 focus-visible:ring-[color:var(--royal-300)] active:scale-[0.99] motion-reduce:transition-none"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-[13px] sm:text-sm font-medium text-[var(--text-main)] truncate">{t.title}</p>
-                      <p className="text-xs text-[var(--text-muted)]">
-                        {t.time || '-'} WIB · {t.id}
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      <span
-                        className={`text-[13px] sm:text-sm font-semibold tabular-nums whitespace-nowrap ${t.type === 'pengeluaran' ? 'text-[var(--cash-out)]' : 'text-[var(--text-main)]'
-                          }`}
-                      >
-                        {t.type === 'pengeluaran' ? '−' : '+'} {rp(t.amount)}
-                      </span>
-                      {onNavigate && (
-                        <button
-                          type="button"
-                          aria-label={`Unggah bukti untuk ${t.id}`}
-                          title="Unggah bukti"
-                          onClick={(e) => { e.stopPropagation(); onNavigate('upload', { transactionId: t.id }); }}
-                          onKeyDown={(e) => e.stopPropagation()}
-                          className="flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-lg text-[var(--text-muted)] transition-all duration-150 hover:bg-[var(--surface-card)] hover:text-[var(--royal-600)] active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--royal-300)]"
-                        >
-                          <Paperclip className="h-4 w-4" aria-hidden="true" />
-                        </button>
-                      )}
-                    </div>
-                  </li>
-                ))}
-                {tanpaNota.length > 4 && (
-                  <li className="pt-2.5 text-xs text-[var(--text-muted)]">
-                    +{tanpaNota.length - 4} transaksi lainnya, lihat di rincian di bawah
-                  </li>
-                )}
-              </ul>
-              {onNavigate && (
-                <button
-                  type="button"
-                  onClick={() => onNavigate('upload')}
-                  className="mt-auto inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--surface-muted)] px-4 py-2.5 text-sm font-semibold text-[var(--text-link)] transition-colors hover:bg-[var(--royal-50)]"
-                >
-                  <Paperclip className="w-4 h-4" aria-hidden="true" />
-                  Unggah bukti nota
-                </button>
-              )}
-            </div>
-          )}
-        </div>
       </section>
 
       {/* ROW B: PEMASUKAN PER METODE, PENGELUARAN PER KATEGORI, PERBANDINGAN SHIFT */}

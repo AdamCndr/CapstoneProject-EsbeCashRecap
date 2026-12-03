@@ -55,8 +55,7 @@ const emptyForm = () => ({
 
 const METHOD_OPTIONS = [
   { id: 'tunai', label: 'Tunai', Icon: methodIcon.tunai },
-  { id: 'qris', label: 'QRIS', Icon: methodIcon.qris },
-  { id: 'transfer', label: 'Transfer Bank', Icon: methodIcon.transfer }
+  { id: 'qris', label: 'Non-Tunai', Icon: methodIcon.qris }
 ];
 
 const CATEGORY_OPTIONS = [
@@ -1078,7 +1077,7 @@ export default function TransactionFormPage({
   const recap = useMemo(() => {
     const today = todayISO();
     const list = (transactions || []).filter((t) => t.shift === currentShift && t.date === today);
-    const byMethod = { tunai: 0, qris: 0, transfer: 0 };
+    const byMethod = { tunai: 0, qris: 0 };
     let income = 0;
     let expense = 0;
     list.forEach((t) => {
@@ -1087,7 +1086,8 @@ export default function TransactionFormPage({
         expense += amt;
       } else {
         income += amt;
-        if (t.paymentMethod in byMethod) byMethod[t.paymentMethod] += amt;
+        const key = (t.paymentMethod || 'tunai') === 'tunai' ? 'tunai' : 'qris';
+        byMethod[key] += amt;
       }
     });
     const latest = [...list]
