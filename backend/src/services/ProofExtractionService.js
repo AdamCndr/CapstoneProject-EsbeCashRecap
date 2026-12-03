@@ -62,28 +62,25 @@ export function parseIsoToWibDateAndTime(isoString) {
 }
 
 /**
- * Memetakan `source` hasil ekstraksi AI ke `payment_method` sistem ('qris' | 'transfer').
+ * Memetakan `source` hasil ekstraksi AI ke `payment_method` sistem ('nontunai').
  */
-function resolvePaymentMethod({ hintMethod, aiSource }) {
+function resolvePaymentMethod({ hintMethod }) {
   if (hintMethod) return hintMethod;
-  const src = String(aiSource || '').trim().toLowerCase();
-  if (!src) return 'qris';
-  if (src.includes('qris')) return 'qris';
-  if (src.includes('transfer') || src.includes('bank')) return 'transfer';
-  return 'qris';
+  return 'nontunai';
 }
 
 /**
  * Membangun judul default draf transaksi dari metode pembayaran & sumber AI.
  */
-function buildDraftTitle({ paymentMethod, aiSource, manualRequired }) {
+function buildDraftTitle({ aiSource, manualRequired }) {
   if (manualRequired && !aiSource) {
     return 'Pembayaran non-tunai';
   }
-  if (paymentMethod === 'transfer') {
+  const src = String(aiSource || '').trim().toLowerCase();
+  if (src.includes('transfer') || src.includes('bank')) {
     return 'Pembayaran Transfer Bank';
   }
-  if (paymentMethod === 'qris') {
+  if (src.includes('qris')) {
     return 'Pembayaran QRIS';
   }
   return 'Pembayaran non-tunai';

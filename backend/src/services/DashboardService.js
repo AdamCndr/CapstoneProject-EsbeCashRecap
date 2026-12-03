@@ -143,8 +143,7 @@ class DashboardService {
 
     const perMetode = {
       tunai: { pemasukan: 0, pengeluaran: 0, total: 0, transaction_count: 0 },
-      qris: { pemasukan: 0, pengeluaran: 0, total: 0, transaction_count: 0 },
-      transfer: { pemasukan: 0, pengeluaran: 0, total: 0, transaction_count: 0 },
+      nontunai: { pemasukan: 0, pengeluaran: 0, total: 0, transaction_count: 0 },
     };
     for (const row of methodRes.rows) {
       perMetode[row.method] = {

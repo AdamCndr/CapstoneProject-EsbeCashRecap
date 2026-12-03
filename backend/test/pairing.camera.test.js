@@ -316,7 +316,7 @@ function buildTestApp(db, { claimMaxAttempts = 20 } = {}) {
             payment_proof_id: 777,
             title: 'Pembayaran QRIS',
             transaction_type: 'pemasukan',
-            payment_method: 'qris',
+            payment_method: 'nontunai',
             shift: metadata.shift || 'pagi',
             amount: 55000,
             transaction_date: '2026-12-01',

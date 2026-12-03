@@ -57,7 +57,7 @@ CREATE TABLE shift_types (
 );
 
 -- ---------------------------------------------------------------------
--- 4. TABEL PAYMENT_METHODS (Metode Pembayaran: Tunai, QRIS, Transfer)
+-- 4. TABEL PAYMENT_METHODS (Metode Pembayaran: Tunai, Non-Tunai)
 -- ---------------------------------------------------------------------
 CREATE TABLE payment_methods (
     payment_method_id SERIAL PRIMARY KEY,

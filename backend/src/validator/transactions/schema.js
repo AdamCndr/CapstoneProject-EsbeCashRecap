@@ -12,8 +12,8 @@ export const ExtractTransactionMetadataSchema = Joi.object({
   shift: Joi.string().valid('pagi', 'siang').optional().messages({
     'any.only': 'Shift harus bernilai pagi atau siang',
   }),
-  payment_method: Joi.string().valid('qris', 'transfer', 'tunai').optional().messages({
-    'any.only': 'Metode pembayaran harus bernilai qris, transfer, atau tunai',
+  payment_method: Joi.string().valid('nontunai', 'tunai').optional().messages({
+    'any.only': 'Metode pembayaran harus bernilai nontunai atau tunai',
   }),
   mock_scenario: Joi.string()
     .valid('success', 'duplicate', 'partial', 'ai_fallback')
@@ -91,11 +91,11 @@ export const CashTransactionSchema = Joi.object({
 }).options({ abortEarly: false });
 
 /**
- * Schema POST /transactions — konfirmasi/simpan transaksi (QRIS/transfer atau manual).
+ * Schema POST /transactions — konfirmasi/simpan transaksi (non-tunai atau manual).
  *
  * Aturan:
  * - amount: integer > 0
- * - payment_method: 'qris' | 'transfer' | 'tunai'
+ * - payment_method: 'nontunai' | 'tunai'
  * - Untuk non-tunai: wajib ada payment_proof_id ATAU is_manual_input = true
  */
 export const ConfirmTransactionSchema = Joi.object({
@@ -120,8 +120,8 @@ export const ConfirmTransactionSchema = Joi.object({
     'any.only': 'Shift harus bernilai pagi atau siang',
     'any.required': 'Shift wajib diisi',
   }),
-  payment_method: Joi.string().valid('tunai', 'qris', 'transfer').required().messages({
-    'any.only': 'Metode pembayaran harus bernilai tunai, qris, atau transfer',
+  payment_method: Joi.string().valid('tunai', 'nontunai').required().messages({
+    'any.only': 'Metode pembayaran harus bernilai tunai atau nontunai',
     'any.required': 'Metode pembayaran wajib diisi',
   }),
   category_id: Joi.number().integer().positive().optional().allow(null).messages({
@@ -201,8 +201,8 @@ export const UpdateTransactionSchema = Joi.object({
   shift: Joi.string().valid('pagi', 'siang').optional().messages({
     'any.only': 'Shift harus bernilai pagi atau siang',
   }),
-  payment_method: Joi.string().valid('tunai', 'qris', 'transfer').optional().messages({
-    'any.only': 'Metode pembayaran harus bernilai tunai, qris, atau transfer',
+  payment_method: Joi.string().valid('tunai', 'nontunai').optional().messages({
+    'any.only': 'Metode pembayaran harus bernilai tunai atau nontunai',
   }),
   category_id: Joi.number().integer().positive().optional().allow(null).messages({
     'number.base': 'ID kategori harus berupa angka',
@@ -245,8 +245,8 @@ export const TransactionQuerySchema = Joi.object({
   shift: Joi.string().valid('pagi', 'siang').optional().messages({
     'any.only': 'Filter shift harus bernilai pagi atau siang',
   }),
-  payment_method: Joi.string().valid('tunai', 'qris', 'transfer').optional().messages({
-    'any.only': 'Filter metode pembayaran harus bernilai tunai, qris, atau transfer',
+  payment_method: Joi.string().valid('tunai', 'nontunai').optional().messages({
+    'any.only': 'Filter metode pembayaran harus bernilai tunai atau nontunai',
   }),
   status: Joi.string()
     .valid('terkonfirmasi', 'perlu_ditinjau', 'ditolak', 'completed', 'pending_review', 'cancelled')

@@ -27,7 +27,7 @@ function buildMockExtractPayload({ scenario, shift, paymentMethod, proofMeta }) 
   const baseDate = '2026-11-25';
   const baseTime = '11:35:00';
   const resolvedShift = shift || inferCurrentShift();
-  const resolvedMethod = paymentMethod || 'qris';
+  const resolvedMethod = paymentMethod || 'nontunai';
 
   if (scenario === 'ai_fallback') {
     return {
@@ -86,7 +86,7 @@ function buildMockExtractPayload({ scenario, shift, paymentMethod, proofMeta }) 
           payment_proof_id: proofMeta.proof_id,
           title: 'Pembayaran Transfer Bank',
           transaction_type: 'pemasukan',
-          payment_method: paymentMethod || 'transfer',
+          payment_method: paymentMethod || 'nontunai',
           shift: resolvedShift,
           amount: 75000,
           transaction_date: baseDate,

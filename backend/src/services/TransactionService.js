@@ -73,7 +73,7 @@ class TransactionService {
   }
 
   /**
-   * Resolve payment_method_id dari method_code ('tunai' | 'qris' | 'transfer').
+   * Resolve payment_method_id dari method_code ('tunai' | 'nontunai').
    */
   async _resolvePaymentMethodId(client, methodCode) {
     const result = await client.query(
@@ -232,7 +232,7 @@ class TransactionService {
    * ================================================================ */
 
   /**
-   * Membuat transaksi baru (tunai atau konfirmasi QRIS/transfer/manual).
+   * Membuat transaksi baru (tunai atau konfirmasi non-tunai/manual).
    *
    * @param {{
    *   title: string,

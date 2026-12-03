@@ -44,8 +44,7 @@ describe('GET /recap & GET /dashboard/summary (SQL SUM GROUP BY vs Hitungan Manu
     });
     expect(summary.per_metode).toEqual({
       tunai: { pemasukan: 0, pengeluaran: 0, total: 0, transaction_count: 0 },
-      qris: { pemasukan: 0, pengeluaran: 0, total: 0, transaction_count: 0 },
-      transfer: { pemasukan: 0, pengeluaran: 0, total: 0, transaction_count: 0 },
+      nontunai: { pemasukan: 0, pengeluaran: 0, total: 0, transaction_count: 0 },
     });
     expect(summary.perlu_ditinjau_count).toBe(0);
     expect(summary.ringkasan_7_hari).toHaveLength(7);

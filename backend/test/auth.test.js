@@ -78,7 +78,7 @@ describe('Authentication & Authorization API', () => {
     assert.equal(wrongPassRes.status, 401);
     assert.deepEqual(wrongUserRes.body, wrongPassRes.body);
     assert.equal(wrongUserRes.body.error.code, 'INVALID_CREDENTIALS');
-    assert.equal(wrongUserRes.body.error.message, 'Username atau password salah');
+    assert.equal(wrongUserRes.body.error.message, 'Username/nama atau password salah');
   });
 
   it('POST /auth/login mengembalikan 403 saat akun berstatus non-aktif', async () => {

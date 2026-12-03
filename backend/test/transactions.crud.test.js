@@ -28,8 +28,7 @@ function createInMemoryPool() {
     ],
     paymentMethods: [
       { payment_method_id: '1', method_code: 'tunai' },
-      { payment_method_id: '2', method_code: 'qris' },
-      { payment_method_id: '3', method_code: 'transfer' },
+      { payment_method_id: '2', method_code: 'nontunai' },
     ],
     categories: [
       { category_id: '1', name: 'Jasa Fotokopi', is_active: true },
@@ -334,7 +333,7 @@ describe('Transactions Endpoints', () => {
         transaction_type: 'pemasukan',
         amount: 50000,
         shift: 'pagi',
-        payment_method: 'qris',
+        payment_method: 'nontunai',
       });
     assert.equal(rejected.status, 400);
     assert.equal(rejected.body.error.code, 'VALIDATION_ERROR');
@@ -347,7 +346,7 @@ describe('Transactions Endpoints', () => {
         transaction_type: 'pemasukan',
         amount: 50000,
         shift: 'pagi',
-        payment_method: 'qris',
+        payment_method: 'nontunai',
         is_manual_input: true,
         external_trx_id: 'NMID-001',
       });
@@ -449,7 +448,7 @@ describe('Transactions Endpoints', () => {
         transaction_type: 'pemasukan',
         amount: 50000,
         shift: 'pagi',
-        payment_method: 'qris',
+        payment_method: 'nontunai',
         payment_proof_id: 9999,
       });
     assert.equal(missingProof.status, 404);
@@ -464,7 +463,7 @@ describe('Transactions Endpoints', () => {
         transaction_type: 'pemasukan',
         amount: 145000,
         shift: 'pagi',
-        payment_method: 'qris',
+        payment_method: 'nontunai',
         payment_proof_id: 501,
         transaction_reference: 'NMID-992144812',
       });
@@ -482,7 +481,7 @@ describe('Transactions Endpoints', () => {
         transaction_type: 'pemasukan',
         amount: 145000,
         shift: 'pagi',
-        payment_method: 'qris',
+        payment_method: 'nontunai',
         payment_proof_id: 502,
         transaction_reference: 'NMID-992144812',
         is_duplicate: true,

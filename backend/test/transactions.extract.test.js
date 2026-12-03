@@ -171,7 +171,7 @@ describe('Mock POST /transactions/extract (eksplisit mock_scenario)', () => {
       .post('/transactions/extract')
       .set('Authorization', `Bearer ${employeeToken}`)
       .field('shift', 'pagi')
-      .field('payment_method', 'qris')
+      .field('payment_method', 'nontunai')
       .field('mock_scenario', 'success')
       .attach('file', sampleImageBuffer, { filename: 'struk-qris.jpg', contentType: 'image/jpeg' });
 
@@ -368,7 +368,7 @@ describe('Real AI OCR Pipeline (AiOcrService + ProofExtractionService + POST /tr
         assert.equal(data.extraction.amount, 42000);
         assert.equal(data.extraction.transaction_id, '0117001BXE8W');
         assert.equal(data.draft.payment_proof_id, 100);
-        assert.equal(data.draft.payment_method, 'qris');
+        assert.equal(data.draft.payment_method, 'nontunai');
         assert.equal(data.draft.shift, 'siang');
         assert.equal(data.draft.transaction_date, '2026-10-14');
         assert.equal(data.draft.transaction_time, '15:20:00');
@@ -522,7 +522,7 @@ describe('Real AI OCR Pipeline (AiOcrService + ProofExtractionService + POST /tr
           transaction_id: 41,
           payment_proof_id: 50,
           amount: 10000,
-          payment_method: 'qris',
+          payment_method: 'nontunai',
           transaction_date: '2026-10-12',
           transaction_time: '09:00:00',
           external_trx_id: 'REF-41',
@@ -532,7 +532,7 @@ describe('Real AI OCR Pipeline (AiOcrService + ProofExtractionService + POST /tr
           transaction_id: 42,
           payment_proof_id: 51,
           amount: 36500,
-          payment_method: 'qris',
+          payment_method: 'nontunai',
           transaction_date: '2026-10-12',
           transaction_time: '10:00:00',
           external_trx_id: '128716487',
@@ -555,7 +555,7 @@ describe('Real AI OCR Pipeline (AiOcrService + ProofExtractionService + POST /tr
 
     const timeMatches = await dupService.findDuplicates({
       amount: 36500,
-      paymentMethod: 'qris',
+      paymentMethod: 'nontunai',
       transactionDate: '2026-10-12',
       transactionTime: '10:03:00',
     });

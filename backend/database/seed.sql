@@ -34,9 +34,16 @@ ON CONFLICT DO NOTHING;
 -- 4. Master Metode Pembayaran
 INSERT INTO payment_methods (method_code, method_name) VALUES
     ('tunai', 'Tunai'),
-    ('qris', 'QRIS Merchant'),
-    ('transfer', 'Transfer Bank')
+    ('nontunai', 'Non-Tunai')
 ON CONFLICT (method_code) DO NOTHING;
+
+UPDATE transaction
+SET payment_method_id = (SELECT payment_method_id FROM payment_methods WHERE method_code = 'nontunai')
+WHERE payment_method_id IN (
+    SELECT payment_method_id FROM payment_methods WHERE method_code IN ('qris', 'transfer')
+);
+
+DELETE FROM payment_methods WHERE method_code IN ('qris', 'transfer');
 
 -- 5. Master Kategori Transaksi
 INSERT INTO categories (name, is_active) VALUES
