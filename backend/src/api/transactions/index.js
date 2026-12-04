@@ -4,6 +4,7 @@ import TransactionsHandler from './handler.js';
 import { authenticate } from '../../core/authenticate.js';
 import { requireRole } from '../../core/authorize.js';
 import TransactionService from '../../services/TransactionService.js';
+import ProofExtractionService from '../../services/ProofExtractionService.js';
 import TransactionsValidator from '../../validator/transactions/index.js';
 import { MAX_PROOF_FILE_BYTES } from '../../validator/transactions/index.js';
 
@@ -21,10 +22,11 @@ const upload = multer({
  */
 export function createTransactionsRouter({
   service = new TransactionService(),
+  extractionService = new ProofExtractionService(),
   validator = TransactionsValidator,
 } = {}) {
   const router = Router();
-  const handler = new TransactionsHandler({ service, validator });
+  const handler = new TransactionsHandler({ service, extractionService, validator });
 
   // POST /transactions/extract — butuh JWT + upload file
   router.post(

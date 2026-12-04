@@ -14,6 +14,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  History,
   Search,
   X,
   Banknote,
@@ -87,8 +88,8 @@ const DETAIL_COLUMNS = [
   {
     key: 'bukti',
     label: 'Bukti',
-    text: (t) => (t.proofUrl ? 'Terlampir' : 'Tanpa nota'),
-    sort: (t) => (t.proofUrl ? 'Terlampir' : 'Tanpa nota'),
+    text: (t) => ((t.proofUrl || t.hasProof || t.paymentProofId) ? 'Terlampir' : 'Tanpa nota'),
+    sort: (t) => ((t.proofUrl || t.hasProof || t.paymentProofId) ? 'Terlampir' : 'Tanpa nota'),
   },
   {
     key: 'nominal',
@@ -813,7 +814,8 @@ const SHIFT_COLORS = {
 const METHOD_ICONS = {
   tunai: Banknote,
   qris: QrCode,
-  transfer: Landmark
+  transfer: QrCode,
+  'non-tunai': QrCode
 };
 
 // ── Daftar transaksi versi mobile/tablet (<lg): kartu + filter/urut dalam panel lipat ──
@@ -900,7 +902,7 @@ function MobileTxList({ rows, sort, setSort, columnFilters, setColumnFilters, co
                   <MethodIcon className="-mt-0.5 mr-1 inline h-3.5 w-3.5 text-[var(--royal-600)]" aria-hidden="true" />
                   {x.paymentMethod}
                 </span>
-                <span className={x.proofUrl ? 'text-[var(--cash-in)]' : ''}>{x.proofUrl ? 'Terlampir' : 'Tanpa nota'}</span>
+                <span className={(x.proofUrl || x.hasProof || x.paymentProofId) ? 'text-[var(--cash-in)]' : ''}>{(x.proofUrl || x.hasProof || x.paymentProofId) ? 'Terlampir' : 'Tanpa nota'}</span>
               </div>
             </li>
           );
@@ -912,13 +914,15 @@ function MobileTxList({ rows, sort, setSort, columnFilters, setColumnFilters, co
 
 export default function DashboardPage({
   transactions = [],
+  dashboardSummary = null,
+  activeSession = null,
   currentUser,
   searchQuery = '',
   selectedDate: controlledDate,
   onDateChange,
   onNavigate
 }) {
-  const [uncontrolledDate, setUncontrolledDate] = useState('2026-11-20');
+  const [uncontrolledDate, setUncontrolledDate] = useState(() => new Date().toLocaleDateString('sv-SE'));
   const selectedDate = controlledDate !== undefined ? controlledDate : uncontrolledDate;
   const setSelectedDate = onDateChange || setUncontrolledDate;
   const [selectedShift, setSelectedShift] = useState('semua'); // 'semua' | 'pagi' | 'siang'
@@ -1014,14 +1018,34 @@ export default function DashboardPage({
     return onDate.filter((t) => selectedShift === 'semua' || t.shift === selectedShift);
   }, [onDate, selectedShift]);
 
-  // Transaksi terfilter pencarian untuk tabel
+  // Transaksi khusus sesi shift yang sedang berlangsung (realtime) untuk tabel Rincian transaksi
+  const activeSessionTransactions = useMemo(() => {
+    if (!activeSession || activeSession.ended_at) return [];
+    const sessionShift = String(activeSession.shift || '').toLowerCase();
+    const sessionDate = activeSession.trx_date;
+    const startedMs = activeSession.started_at ? new Date(activeSession.started_at).getTime() : NaN;
+
+    return transactions.filter((t) => {
+      const trxShift = String(t.shift || '').toLowerCase();
+      if (sessionShift && trxShift !== sessionShift) return false;
+      if (Number.isFinite(startedMs) && t.createdAt) {
+        const createdMs = new Date(t.createdAt).getTime();
+        if (Number.isFinite(createdMs)) {
+          return createdMs >= startedMs;
+        }
+      }
+      return !sessionDate || t.date === sessionDate;
+    });
+  }, [transactions, activeSession]);
+
+  // Transaksi terfilter pencarian untuk tabel Rincian transaksi (khusus sesi aktif)
   const tableData = useMemo(() => {
-    if (!activeSearch) return filtered;
-    return filtered.filter((t) => {
+    if (!activeSearch) return activeSessionTransactions;
+    return activeSessionTransactions.filter((t) => {
       const matchText = `${t.id} ${t.title} ${t.category} ${t.paymentMethod} ${t.shift} ${t.notes || ''}`.toLowerCase();
       return matchText.includes(activeSearch);
     });
-  }, [filtered, activeSearch]);
+  }, [activeSessionTransactions, activeSearch]);
 
   // Opsi dropdown diambil dari data yang sedang tampil (sebelum filter kolom diterapkan)
   const columnOptions = useMemo(() => {
@@ -1114,33 +1138,47 @@ export default function DashboardPage({
     );
   };
 
+  const useBackendSummary = Boolean(
+    dashboardSummary &&
+    selectedDate &&
+    dashboardSummary.date === selectedDate &&
+    selectedShift === 'semua'
+  );
+
   // Kalkulasi Keuangan
   const masuk = useMemo(() => filtered.filter((t) => t.type === 'pemasukan'), [filtered]);
   const keluar = useMemo(() => filtered.filter((t) => t.type === 'pengeluaran'), [filtered]);
 
-  const totalMasuk = useMemo(() => masuk.reduce((s, x) => s + Number(x.amount || 0), 0), [masuk]);
-  const totalKeluar = useMemo(() => keluar.reduce((s, x) => s + Number(x.amount || 0), 0), [keluar]);
-  const totalBersih = totalMasuk - totalKeluar;
+  const localTotalMasuk = useMemo(() => masuk.reduce((s, x) => s + Number(x.amount || 0), 0), [masuk]);
+  const localTotalKeluar = useMemo(() => keluar.reduce((s, x) => s + Number(x.amount || 0), 0), [keluar]);
+  const totalMasuk = useBackendSummary ? Number(dashboardSummary.total_hari_ini?.pemasukan ?? localTotalMasuk) : localTotalMasuk;
+  const totalKeluar = useBackendSummary ? Number(dashboardSummary.total_hari_ini?.pengeluaran ?? localTotalKeluar) : localTotalKeluar;
+  const totalBersih = useBackendSummary ? Number(dashboardSummary.total_hari_ini?.total ?? (totalMasuk - totalKeluar)) : (totalMasuk - totalKeluar);
 
   // Breakdown Metode Pembayaran
-  const tunaiVal = useMemo(
+  const localTunaiVal = useMemo(
     () => masuk.filter((x) => (x.paymentMethod || '').toLowerCase() === 'tunai').reduce((s, x) => s + Number(x.amount || 0), 0),
     [masuk]
   );
-  const qrisVal = useMemo(
+  const localQrisVal = useMemo(
     () => masuk.filter((x) => (x.paymentMethod || '').toLowerCase() === 'qris').reduce((s, x) => s + Number(x.amount || 0), 0),
     [masuk]
   );
-  const transferVal = useMemo(
+  const localTransferVal = useMemo(
     () => masuk.filter((x) => (x.paymentMethod || '').toLowerCase() === 'transfer').reduce((s, x) => s + Number(x.amount || 0), 0),
     [masuk]
   );
+  const tunaiVal = useBackendSummary ? Number(dashboardSummary.per_metode?.tunai?.pemasukan ?? localTunaiVal) : localTunaiVal;
+  const qrisVal = useBackendSummary ? Number(dashboardSummary.per_metode?.qris?.pemasukan ?? localQrisVal) : localQrisVal;
+  const transferVal = useBackendSummary ? Number(dashboardSummary.per_metode?.transfer?.pemasukan ?? localTransferVal) : localTransferVal;
+
+  const nonTunaiVal = qrisVal + transferVal + (useBackendSummary ? Number(dashboardSummary.per_metode?.['non-tunai']?.pemasukan ?? 0) : 0);
 
   const pctTunai = totalMasuk > 0 ? Math.round((tunaiVal / totalMasuk) * 100) : 0;
   const pctNonTunai = totalMasuk > 0 ? 100 - pctTunai : 0;
 
   // Kelengkapan Bukti Nota
-  const bkCount = filtered.filter((x) => !!x.proofUrl).length;
+  const bkCount = filtered.filter((x) => Boolean(x.proofUrl || x.hasProof || x.paymentProofId)).length;
   const nbCount = filtered.length - bkCount;
   const pctNota = filtered.length > 0 ? Math.round((bkCount / filtered.length) * 100) : 0;
   const pctKeluar = totalMasuk > 0 ? Math.min(100, Math.round((totalKeluar / totalMasuk) * 100)) : 0;
@@ -1152,6 +1190,13 @@ export default function DashboardPage({
     const d = new Date(selectedDate + 'T00:00:00');
     d.setDate(d.getDate() - 1);
     const ds = d.toLocaleDateString('en-CA');
+    if (useBackendSummary && Array.isArray(dashboardSummary?.ringkasan_7_hari)) {
+      const prevDay = dashboardSummary.ringkasan_7_hari.find((r) => r.date === ds);
+      if (prevDay && Number(prevDay.transaction_count) > 0) {
+        return Number(prevDay.total || 0);
+      }
+      if (prevDay) return null;
+    }
     const list = transactions.filter(
       (t) => t.date === ds && (selectedShift === 'semua' || t.shift === selectedShift)
     );
@@ -1160,21 +1205,29 @@ export default function DashboardPage({
       (s, t) => s + (t.type === 'pemasukan' ? 1 : t.type === 'pengeluaran' ? -1 : 0) * Number(t.amount || 0),
       0
     );
-  }, [transactions, selectedDate, selectedShift]);
+  }, [transactions, selectedDate, selectedShift, useBackendSummary, dashboardSummary]);
   const delta = prevBersih === null ? null : totalBersih - prevBersih;
   const deltaPct = delta === null || !prevBersih ? null : Math.round((Math.abs(delta) / Math.abs(prevBersih)) * 100);
 
   // Rekap Shift (Pagi & Siang)
-  const shiftPagiMasuk = onDate.filter((t) => t.shift === 'pagi' && t.type === 'pemasukan').reduce((s, x) => s + Number(x.amount || 0), 0);
-  const shiftPagiKeluar = onDate.filter((t) => t.shift === 'pagi' && t.type === 'pengeluaran').reduce((s, x) => s + Number(x.amount || 0), 0);
-  const shiftSiangMasuk = onDate.filter((t) => t.shift === 'siang' && t.type === 'pemasukan').reduce((s, x) => s + Number(x.amount || 0), 0);
-  const shiftSiangKeluar = onDate.filter((t) => t.shift === 'siang' && t.type === 'pengeluaran').reduce((s, x) => s + Number(x.amount || 0), 0);
+  const useBackendShift = Boolean(dashboardSummary && selectedDate && dashboardSummary.date === selectedDate);
+  const shiftPagiMasuk = useBackendShift
+    ? Number(dashboardSummary.per_shift?.pagi?.pemasukan ?? 0)
+    : onDate.filter((t) => t.shift === 'pagi' && t.type === 'pemasukan').reduce((s, x) => s + Number(x.amount || 0), 0);
+  const shiftPagiKeluar = useBackendShift
+    ? Number(dashboardSummary.per_shift?.pagi?.pengeluaran ?? 0)
+    : onDate.filter((t) => t.shift === 'pagi' && t.type === 'pengeluaran').reduce((s, x) => s + Number(x.amount || 0), 0);
+  const shiftSiangMasuk = useBackendShift
+    ? Number(dashboardSummary.per_shift?.siang?.pemasukan ?? 0)
+    : onDate.filter((t) => t.shift === 'siang' && t.type === 'pemasukan').reduce((s, x) => s + Number(x.amount || 0), 0);
+  const shiftSiangKeluar = useBackendShift
+    ? Number(dashboardSummary.per_shift?.siang?.pengeluaran ?? 0)
+    : onDate.filter((t) => t.shift === 'siang' && t.type === 'pengeluaran').reduce((s, x) => s + Number(x.amount || 0), 0);
 
   // Pemasukan per metode
   const methodRows = [
     { key: 'tunai', label: 'Tunai', icon: Banknote, val: tunaiVal, color: 'var(--amber-500)' },
-    { key: 'qris', label: 'QRIS', icon: QrCode, val: qrisVal, color: 'var(--royal-600)' },
-    { key: 'transfer', label: 'Transfer', icon: Landmark, val: transferVal, color: 'var(--chart-transfer)' }
+    { key: 'non-tunai', label: 'Non-Tunai', icon: QrCode, val: nonTunaiVal, color: 'var(--royal-600)' }
   ].map((m) => ({ ...m, pct: totalMasuk > 0 ? Math.round((m.val / totalMasuk) * 100) : 0 }));
 
   // Pengeluaran per kategori (5 teratas, sisanya digabung)
@@ -1202,7 +1255,7 @@ export default function DashboardPage({
 
   // Transaksi tanpa nota, nominal terbesar dulu
   const tanpaNota = filtered
-    .filter((t) => !t.proofUrl)
+    .filter((t) => !(t.proofUrl || t.hasProof || t.paymentProofId))
     .sort((a, b) => Number(b.amount || 0) - Number(a.amount || 0));
 
   // Cumulative Line Chart Data
@@ -1461,8 +1514,8 @@ export default function DashboardPage({
         </div>
       </section>
 
-      {/* ROW A: ARUS KAS + PERLU DICEK */}
-      <section className="grid grid-cols-1 gap-3 sm:gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      {/* ROW A: ARUS KAS */}
+      <section className="grid grid-cols-1 gap-3 sm:gap-5">
         <div className="card min-w-0" style={reveal(5)}>
           <CardHeader
             title="Arus kas"
@@ -1722,80 +1775,6 @@ export default function DashboardPage({
           </figure>
         </div>
 
-        <div className="card flex min-w-0 flex-col" style={reveal(6)}>
-          <CardHeader
-            title="Perlu dicek"
-            hint="Transaksi tanpa bukti nota"
-            right={nbCount > 0 ? <span className="tag h-fit">{nbCount} transaksi</span> : null}
-          />
-          {nbCount === 0 ? (
-            <div className="flex-1 grid place-items-center text-center py-8">
-              <div>
-                <Paperclip className="w-6 h-6 mx-auto text-[var(--cash-in)]" />
-                <p className="text-sm font-medium text-[var(--text-main)] mt-2">Semua transaksi punya nota</p>
-                <p className="text-xs text-[var(--text-muted)] mt-0.5">Tidak ada yang perlu dicek.</p>
-              </div>
-            </div>
-          ) : (
-            <div className="flex-1 flex flex-col justify-between gap-4">
-              <ul className="divide-y divide-[var(--border-subtle)]">
-                {tanpaNota.slice(0, 4).map((t) => (
-                  <li
-                    key={t.id}
-                    role="button"
-                    tabIndex={0}
-                    aria-label={`Lihat ${t.title} di tabel rincian`}
-                    onClick={() => reviewNota(t.id)}
-                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); reviewNota(t.id); } }}
-                    className="-mx-2 flex cursor-pointer items-center justify-between gap-3 rounded-lg px-2 py-2.5 outline-none transition-all duration-200 hover:bg-[var(--surface-muted)] focus-visible:ring-2 focus-visible:ring-[color:var(--royal-300)] active:scale-[0.99] motion-reduce:transition-none"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-[13px] sm:text-sm font-medium text-[var(--text-main)] truncate">{t.title}</p>
-                      <p className="text-xs text-[var(--text-muted)]">
-                        {t.time || '-'} WIB · {t.id}
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      <span
-                        className={`text-[13px] sm:text-sm font-semibold tabular-nums whitespace-nowrap ${t.type === 'pengeluaran' ? 'text-[var(--cash-out)]' : 'text-[var(--text-main)]'
-                          }`}
-                      >
-                        {t.type === 'pengeluaran' ? '−' : '+'} {rp(t.amount)}
-                      </span>
-                      {onNavigate && (
-                        <button
-                          type="button"
-                          aria-label={`Unggah bukti untuk ${t.id}`}
-                          title="Unggah bukti"
-                          onClick={(e) => { e.stopPropagation(); onNavigate('upload', { transactionId: t.id }); }}
-                          onKeyDown={(e) => e.stopPropagation()}
-                          className="flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-lg text-[var(--text-muted)] transition-all duration-150 hover:bg-[var(--surface-card)] hover:text-[var(--royal-600)] active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--royal-300)]"
-                        >
-                          <Paperclip className="h-4 w-4" aria-hidden="true" />
-                        </button>
-                      )}
-                    </div>
-                  </li>
-                ))}
-                {tanpaNota.length > 4 && (
-                  <li className="pt-2.5 text-xs text-[var(--text-muted)]">
-                    +{tanpaNota.length - 4} transaksi lainnya, lihat di rincian di bawah
-                  </li>
-                )}
-              </ul>
-              {onNavigate && (
-                <button
-                  type="button"
-                  onClick={() => onNavigate('upload')}
-                  className="mt-auto inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--surface-muted)] px-4 py-2.5 text-sm font-semibold text-[var(--text-link)] transition-colors hover:bg-[var(--royal-50)]"
-                >
-                  <Paperclip className="w-4 h-4" aria-hidden="true" />
-                  Unggah bukti nota
-                </button>
-              )}
-            </div>
-          )}
-        </div>
       </section>
 
       {/* ROW B: PEMASUKAN PER METODE, PENGELUARAN PER KATEGORI, PERBANDINGAN SHIFT */}
@@ -1959,14 +1938,30 @@ export default function DashboardPage({
       <section ref={tableRef} className="card scroll-mt-4" style={reveal(10)}>
         <CardHeader
           title="Rincian transaksi"
-          hint={`${selectedDate ? `${selectedDate} · ` : ''}${detailData.length} transaksi tercatat`}
+          hint={
+            activeSession && !activeSession.ended_at
+              ? `Sesi aktif · Shift ${activeSession.shift === 'siang' ? 'Siang' : 'Pagi'}${activeSession.employee_name ? ` (${activeSession.employee_name})` : ''} · ${detailData.length} transaksi tercatat`
+              : 'Belum ada sesi shift aktif saat ini · 0 transaksi'
+          }
           right={
-            <TxSearch
-              value={localSearch}
-              onChange={setLocalSearch}
-              label="Cari transaksi"
-              placeholder="Cari transaksi, kategori, metode..."
-            />
+            <div className="flex flex-wrap items-center gap-2">
+              <TxSearch
+                value={localSearch}
+                onChange={setLocalSearch}
+                label="Cari transaksi"
+                placeholder="Cari transaksi, kategori, metode..."
+              />
+              {onNavigate && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('history')}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] px-3 text-xs font-semibold text-[var(--royal-700)] transition-colors hover:bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--royal-300)]"
+                >
+                  <History className="h-3.5 w-3.5" aria-hidden="true" />
+                  Shift sebelumnya
+                </button>
+              )}
+            </div>
           }
         />
 
@@ -1996,8 +1991,22 @@ export default function DashboardPage({
         )}
 
         {detailData.length === 0 ? (
-          <div className="py-12 text-center text-sm text-[var(--text-muted)] rounded-2xl bg-[var(--surface-muted)] border border-dashed border-[var(--border-default)]">
-            Belum ada transaksi pada tanggal dan filter yang dipilih.
+          <div className="flex flex-col items-center gap-3 py-12 px-4 text-center text-sm text-[var(--text-muted)] rounded-2xl bg-[var(--surface-muted)] border border-dashed border-[var(--border-default)]">
+            <p>
+              {activeSession && !activeSession.ended_at
+                ? 'Belum ada transaksi pada sesi shift yang sedang berlangsung.'
+                : 'Belum ada sesi shift aktif saat ini. Transaksi pada shift sebelumnya dapat dilihat di halaman Riwayat.'}
+            </p>
+            {onNavigate && (
+              <button
+                type="button"
+                onClick={() => onNavigate('history')}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] px-3.5 py-2 text-xs font-semibold text-[var(--royal-700)] transition-colors hover:bg-[var(--surface-hover)]"
+              >
+                <History className="h-3.5 w-3.5" aria-hidden="true" />
+                Lihat shift sebelumnya di Riwayat
+              </button>
+            )}
           </div>
         ) : (
           <>
@@ -2111,8 +2120,8 @@ export default function DashboardPage({
                           <MethodIcon className="inline w-3.5 h-3.5 mr-1 -mt-0.5 text-[var(--royal-600)]" />
                           {x.paymentMethod}
                         </td>
-                        <td className={`whitespace-nowrap text-xs ${x.proofUrl ? 'text-[var(--cash-in)]' : 'text-[var(--text-muted)]'}`}>
-                          {x.proofUrl ? 'Terlampir' : 'Tanpa nota'}
+                        <td className={`whitespace-nowrap text-xs ${(x.proofUrl || x.hasProof || x.paymentProofId) ? 'text-[var(--cash-in)]' : 'text-[var(--text-muted)]'}`}>
+                          {(x.proofUrl || x.hasProof || x.paymentProofId) ? 'Terlampir' : 'Tanpa nota'}
                         </td>
                         <td
                           className={`text-right font-semibold whitespace-nowrap tabular-nums ${isExp ? 'text-[var(--cash-out)]' : 'text-[var(--text-main)]'

@@ -36,7 +36,7 @@ export const pool = new Pool({
   max: isNeon ? 3 : 10,
   // Tutup koneksi idle lebih cepat agar slot Neon tidak terblokir
   idleTimeoutMillis: isNeon ? 10000 : 30000,
-  connectionTimeoutMillis: 5000,
+  connectionTimeoutMillis: isNeon ? 15000 : 5000,
 });
 
 pool.on('error', (err) => {

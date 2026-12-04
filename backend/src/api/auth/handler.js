@@ -13,6 +13,7 @@ class AuthHandler {
 
     this.postLoginHandler = this.postLoginHandler.bind(this);
     this.getMeHandler = this.getMeHandler.bind(this);
+    this.putMeHandler = this.putMeHandler.bind(this);
     this.getOwnerOnlyHandler = this.getOwnerOnlyHandler.bind(this);
   }
 
@@ -24,6 +25,9 @@ class AuthHandler {
     try {
       const { username, password } = this._validator.validateLoginPayload(req.body);
       const user = await this._service.verifyUserCredential(username, password);
+      if (String(user.role || '').toLowerCase() !== 'owner') {
+        await this._service.ensureActiveShiftSession?.(user.id);
+      }
       const accessToken = this._tokenManager.generateAccessToken(user);
 
       return res.status(200).json({
@@ -60,6 +64,34 @@ class AuthHandler {
             username,
             full_name: full_name || null,
             role,
+          },
+        },
+      });
+    } catch (err) {
+      return next(err);
+    }
+  }
+
+  /**
+   * PUT /auth/me & PATCH /auth/me
+   * Memperbarui nama lengkap, username, atau password akun yang sedang login.
+   */
+  async putMeHandler(req, res, next) {
+    try {
+      const payload = this._validator.validateUpdateMePayload(req.body);
+      const updatedUser = await this._service.updateMyAccount(req.user.id, payload);
+      const accessToken = this._tokenManager.generateAccessToken(updatedUser);
+
+      return res.status(200).json({
+        status: 'success',
+        message: 'Pengaturan akun berhasil diperbarui',
+        data: {
+          accessToken,
+          user: {
+            id: updatedUser.id,
+            username: updatedUser.username,
+            full_name: updatedUser.full_name || null,
+            role: updatedUser.role,
           },
         },
       });

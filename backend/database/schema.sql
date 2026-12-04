@@ -1,20 +1,22 @@
 -- =====================================================================
 -- SCHEMA DATABASE ESBE CASH RECAP (PostgreSQL)
 -- Database: capstone_project
--- Sesuai dengan ERD Arsitektur Backend & Telegram Integration
+-- Sesuai dengan ERD Arsitektur Backend & QR Camera Pairing
 -- =====================================================================
 
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
 -- Hapus tabel lama jika ada (urutan penghapusan mematuhi relasi foreign key)
-DROP TABLE IF EXISTS telegram_bot_sessions CASCADE;
-DROP TABLE IF EXISTS telegram_outbox CASCADE;
+DROP TABLE IF EXISTS rate_limits CASCADE;
+DROP TABLE IF EXISTS captures CASCADE;
+DROP TABLE IF EXISTS camera_devices CASCADE;
+DROP TABLE IF EXISTS pairing_codes CASCADE;
+DROP TABLE IF EXISTS shift_sessions CASCADE;
 DROP TABLE IF EXISTS transaction_audit_logs CASCADE;
 DROP TABLE IF EXISTS duplicate_checks CASCADE;
 DROP TABLE IF EXISTS transaction CASCADE;
 DROP TABLE IF EXISTS ocr_extractions CASCADE;
 DROP TABLE IF EXISTS payment_proofs CASCADE;
-DROP TABLE IF EXISTS telegram_inbox CASCADE;
-DROP TABLE IF EXISTS telegram_link_tokens CASCADE;
-DROP TABLE IF EXISTS telegram_accounts CASCADE;
 DROP TABLE IF EXISTS work_shifts CASCADE;
 DROP TABLE IF EXISTS categories CASCADE;
 DROP TABLE IF EXISTS payment_methods CASCADE;
@@ -87,44 +89,45 @@ CREATE TABLE work_shifts (
 );
 
 -- ---------------------------------------------------------------------
--- 7. TABEL TELEGRAM_ACCOUNTS (Akun Telegram Kasir yang Terhubung)
+-- 7. TABEL SHIFT_SESSIONS (Sesi Shift Karyawan Jaga + Heartbeat PC)
 -- ---------------------------------------------------------------------
-CREATE TABLE telegram_accounts (
-    telegram_account_id SERIAL PRIMARY KEY,
-    user_id INT REFERENCES users(user_id) ON DELETE SET NULL,
-    telegram_user_id BIGINT NOT NULL UNIQUE,
-    telegram_chat_id BIGINT NOT NULL,
-    telegram_username VARCHAR(100),
-    is_verified BOOLEAN NOT NULL DEFAULT FALSE,
-    linked_at TIMESTAMP,
-    status VARCHAR(20) NOT NULL DEFAULT 'active'
+CREATE TABLE shift_sessions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    employee_id INT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    shift VARCHAR(20) NOT NULL CHECK (shift IN ('pagi', 'siang')),
+    trx_date DATE NOT NULL DEFAULT CURRENT_DATE,
+    started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    ended_at TIMESTAMPTZ,
+    last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 -- ---------------------------------------------------------------------
--- 8. TABEL TELEGRAM_LINK_TOKENS (Token Pairing Akun Web & Bot Telegram)
+-- 8. TABEL PAIRING_CODES (Token QR Pairing Sekali Pakai, TTL 90 Detik)
 -- ---------------------------------------------------------------------
-CREATE TABLE telegram_link_tokens (
-    link_token_id SERIAL PRIMARY KEY,
-    user_id INT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
-    token_hash VARCHAR(255) NOT NULL,
-    expires_at TIMESTAMP NOT NULL,
-    used_at TIMESTAMP
+CREATE TABLE pairing_codes (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    shift_session_id UUID NOT NULL REFERENCES shift_sessions(id) ON DELETE CASCADE,
+    employee_id INT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    token_hash VARCHAR(64) NOT NULL UNIQUE,
+    expires_at TIMESTAMPTZ NOT NULL,
+    used_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 -- ---------------------------------------------------------------------
--- 9. TABEL TELEGRAM_INBOX (Pesan / Foto Masuk dari Bot Telegram)
+-- 9. TABEL CAMERA_DEVICES (HP Kamera Terpasang pada Satu Shift Session)
 -- ---------------------------------------------------------------------
-CREATE TABLE telegram_inbox (
-    inbox_id SERIAL PRIMARY KEY,
-    telegram_account_id INT REFERENCES telegram_accounts(telegram_account_id) ON DELETE SET NULL,
-    update_id BIGINT,
-    message_id BIGINT,
-    file_id VARCHAR(255),
-    file_unique_id VARCHAR(255),
-    media_type VARCHAR(50),
-    file_size BIGINT,
-    received_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    processing_status VARCHAR(50) NOT NULL DEFAULT 'pending'
+CREATE TABLE camera_devices (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    shift_session_id UUID NOT NULL REFERENCES shift_sessions(id) ON DELETE CASCADE,
+    employee_id INT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    label VARCHAR(150) NOT NULL,
+    user_agent TEXT,
+    paired_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    revoked_at TIMESTAMPTZ,
+    revoked_reason VARCHAR(100)
 );
 
 -- ---------------------------------------------------------------------
@@ -132,14 +135,14 @@ CREATE TABLE telegram_inbox (
 -- ---------------------------------------------------------------------
 CREATE TABLE payment_proofs (
     proof_id SERIAL PRIMARY KEY,
-    inbox_id INT REFERENCES telegram_inbox(inbox_id) ON DELETE SET NULL,
     submitted_by INT REFERENCES users(user_id) ON DELETE SET NULL,
-    source_type VARCHAR(50) NOT NULL DEFAULT 'upload', -- 'upload' atau 'telegram'
+    source_type VARCHAR(50) NOT NULL DEFAULT 'upload', -- 'upload' atau 'camera'
     storage_key VARCHAR(500) NOT NULL,
     original_filename VARCHAR(255),
     mime_type VARCHAR(100),
     file_size BIGINT,
     sha256_hash VARCHAR(64),
+    image_phash VARCHAR(64),
     proof_status VARCHAR(50) NOT NULL DEFAULT 'uploaded',
     submitted_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -214,34 +217,32 @@ CREATE TABLE transaction_audit_logs (
 );
 
 -- ---------------------------------------------------------------------
--- 15. TABEL TELEGRAM_OUTBOX (Antrean Pesan Keluar dari Bot ke Kasir)
+-- 15. TABEL CAPTURES (Foto Struk yang Diunggah oleh HP Kamera Terpairing)
 -- ---------------------------------------------------------------------
-CREATE TABLE telegram_outbox (
-    outbox_id SERIAL PRIMARY KEY,
-    telegram_account_id INT NOT NULL REFERENCES telegram_accounts(telegram_account_id) ON DELETE CASCADE,
-    inbox_id INT REFERENCES telegram_inbox(inbox_id) ON DELETE SET NULL,
-    transaction_id INT REFERENCES transaction(transaction_id) ON DELETE SET NULL,
-    message_type VARCHAR(50) NOT NULL,
-    message_text TEXT NOT NULL,
-    send_status VARCHAR(50) NOT NULL DEFAULT 'pending',
-    telegram_message_id BIGINT,
-    send_at TIMESTAMP,
-    create_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+CREATE TABLE captures (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    shift_session_id UUID NOT NULL REFERENCES shift_sessions(id) ON DELETE CASCADE,
+    employee_id INT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    camera_device_id UUID NOT NULL REFERENCES camera_devices(id) ON DELETE RESTRICT,
+    payment_proof_id INT REFERENCES payment_proofs(proof_id) ON DELETE SET NULL,
+    storage_key VARCHAR(500),
+    original_filename VARCHAR(255),
+    mime_type VARCHAR(100),
+    file_size BIGINT,
+    sha256_hash VARCHAR(64),
+    ocr_result JSONB,
+    capture_status VARCHAR(50) NOT NULL DEFAULT 'uploaded',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 -- ---------------------------------------------------------------------
--- 16. TABEL TELEGRAM_BOT_SESSIONS (State Machine Percakapan Bot Kasir)
+-- 16. TABEL RATE_LIMITS (Rate Limiter Berbasis Database)
 -- ---------------------------------------------------------------------
-CREATE TABLE telegram_bot_sessions (
-    session_id SERIAL PRIMARY KEY,
-    telegram_account_id INT NOT NULL REFERENCES telegram_accounts(telegram_account_id) ON DELETE CASCADE,
-    current_step VARCHAR(50) NOT NULL DEFAULT 'idle',
-    pending_inbox_id INT REFERENCES telegram_inbox(inbox_id) ON DELETE SET NULL,
-    pending_proof_id INT REFERENCES payment_proofs(proof_id) ON DELETE SET NULL,
-    pending_ocr_data JSONB,
-    create_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    last_activity_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    expires_at TIMESTAMP
+CREATE TABLE rate_limits (
+    rate_key VARCHAR(255) PRIMARY KEY,
+    attempts INT NOT NULL DEFAULT 1,
+    window_start TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    expires_at TIMESTAMPTZ NOT NULL
 );
 
 -- ---------------------------------------------------------------------
@@ -255,5 +256,7 @@ CREATE INDEX idx_transaction_status ON transaction(transaction_status);
 CREATE INDEX idx_transaction_recap_composite ON transaction(transaction_status, transaction_date, shift_type_id, payment_method_id);
 CREATE UNIQUE INDEX idx_transaction_idempotency ON transaction(created_by, idempotency_key) WHERE idempotency_key IS NOT NULL;
 CREATE INDEX idx_payment_proofs_hash ON payment_proofs(sha256_hash);
-CREATE INDEX idx_telegram_accounts_user_id ON telegram_accounts(user_id);
-CREATE INDEX idx_telegram_bot_sessions_account ON telegram_bot_sessions(telegram_account_id);
+CREATE INDEX idx_shift_sessions_employee_active ON shift_sessions(employee_id) WHERE ended_at IS NULL;
+CREATE INDEX idx_pairing_codes_session_unused ON pairing_codes(shift_session_id) WHERE used_at IS NULL;
+CREATE UNIQUE INDEX uq_camera_devices_active_session ON camera_devices(shift_session_id) WHERE revoked_at IS NULL;
+CREATE INDEX idx_captures_session ON captures(shift_session_id, created_at DESC);

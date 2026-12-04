@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Eye, EyeOff, Lock, ShieldCheck, Store, User } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Camera, Eye, EyeOff, Lock, ShieldCheck, Store, User } from 'lucide-react';
 import { btnPrimary, btnSecondary, card, field, hint, ico, label, motion, Notice } from '../lib/ui';
 import { usePageReveal } from '../lib/motion';
 import ShiftSwitch from '../components/ui/ShiftSwitch';
-import { loginRequest, setStoredToken } from '../services/api';
+import { loginRequest, setStoredToken, startSessionRequest } from '../services/api';
 import GridSpinner from '../components/GridSpinner';
 
 const EXIT_MS = 450; // login memudar keluar
@@ -118,9 +118,9 @@ export default function LoginPage({ onLoginSuccess, onReveal, onDone }) {
     if (phase !== 'login' || isSubmitting) return;
     setError('');
 
-    const cleanUser = username.trim().toLowerCase();
+    const cleanUser = username.trim();
     if (!cleanUser || !password.trim()) {
-      setError('Masukkan username/nama dan password');
+      setError('Masukkan nama/username dan password');
       return;
     }
 
@@ -153,6 +153,7 @@ export default function LoginPage({ onLoginSuccess, onReveal, onDone }) {
   const handleConfirmShift = (e) => {
     e.preventDefault();
     if (!detectedUser) return;
+    startSessionRequest({ shift: selectedShift }).catch(() => {});
     startTransition({ ...detectedUser, shift: selectedShift });
   };
 
@@ -223,7 +224,7 @@ export default function LoginPage({ onLoginSuccess, onReveal, onDone }) {
 
                     <div>
                       <label htmlFor="username" className={label}>
-                        Username
+                        Nama atau Username
                       </label>
                       <div className="relative">
                         <User
@@ -241,7 +242,7 @@ export default function LoginPage({ onLoginSuccess, onReveal, onDone }) {
                             setUsername(e.target.value);
                             setDetectedUser(null);
                           }}
-                          placeholder="owner atau karyawan"
+                          placeholder="Nama, nama lengkap, atau username"
                           className={`${field} pl-9`}
                         />
                       </div>
@@ -315,6 +316,14 @@ export default function LoginPage({ onLoginSuccess, onReveal, onDone }) {
                       <User size={13} className="text-[var(--amber-600)]" aria-hidden="true" />
                       employee
                     </button>
+                  </div>
+
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs text-[var(--text-muted)]">Pratinjau kamera HP:</span>
+                    <a href="/preview-kamera" className={chipClass}>
+                      <Camera size={13} className="text-[var(--royal-700)]" aria-hidden="true" />
+                      Preview Kamera
+                    </a>
                   </div>
                 </div>
 

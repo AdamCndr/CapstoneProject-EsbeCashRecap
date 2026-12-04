@@ -140,8 +140,7 @@ const SHIFT_OPTIONS = [
 ];
 
 const METHOD_OPTIONS = [
-  { value: 'qris', label: 'QRIS', icon: QrCode },
-  { value: 'transfer', label: 'Transfer bank', shortLabel: 'Transfer', icon: Landmark },
+  { value: 'qris', label: 'Non-Tunai', icon: QrCode },
   { value: 'tunai', label: 'Tunai', icon: Banknote }
 ];
 
@@ -353,15 +352,15 @@ const STAR_PATH =
 const EASE = 'ease-[cubic-bezier(0.22,1,0.36,1)]';
 
 // Tombol simpan dengan efek bintang (sama dengan halaman Transaksi); terkunci sampai nominal valid.
-function SparkleSaveButton({ saved, locked, label }) {
-  const isLocked = locked && !saved;
+function SparkleSaveButton({ saved, saving = false, locked, label }) {
+  const isLocked = (locked || saving) && !saved;
   return (
     <button
       type="submit"
       disabled={isLocked || saved}
       data-locked={isLocked}
       data-saved={saved}
-      title={isLocked ? 'Isi nominal dulu' : undefined}
+      title={locked ? 'Isi nominal dulu' : undefined}
       className="group sparkle-btn flex-1"
     >
       <span className="grid place-items-center">
@@ -369,8 +368,8 @@ function SparkleSaveButton({ saved, locked, label }) {
           className={`col-start-1 row-start-1 inline-flex items-center gap-2 transition-all duration-300 ${EASE} motion-reduce:transition-none ${saved ? '-translate-y-2 opacity-0' : 'translate-y-0 opacity-100'
             }`}
         >
-          {isLocked ? <Lock className={`h-4 w-4 ${ICON_HOVER}`} aria-hidden="true" /> : <Check className={`h-4 w-4 ${ICON_HOVER}`} aria-hidden="true" />}
-          {label}
+          {isLocked && !saving ? <Lock className={`h-4 w-4 ${ICON_HOVER}`} aria-hidden="true" /> : <Check className={`h-4 w-4 ${ICON_HOVER}`} aria-hidden="true" />}
+          {saving ? 'Menyimpan...' : label}
         </span>
         <span
           aria-hidden={!saved}
@@ -679,12 +678,53 @@ function TimeField({ id, value, onChange, disabled = false }) {
 const glassCard =
   'rounded-2xl bg-[var(--glass-subtle)] border border-[var(--glass-border)] backdrop-blur-xl shadow-[var(--shadow-glass-card)]';
 
-export default function OcrConfirmationPage({ onConfirmTransaction, onCancel }) {
-  const [formData, setFormData] = useState({ ...OCR_RESULT, date: todayISO() });
-  const [isManualMode, setIsManualMode] = useState(false);
+function buildFormFromCapture(capture) {
+  const ocr = capture?.ocr_result || {};
+  const draft = ocr.draft || {};
+  const method = draft.payment_method || 'qris';
+  const rawTime = draft.transaction_time || draft.trx_time || '';
+  const rawDate = draft.transaction_date || draft.trx_date || todayISO();
+  return {
+    title:
+      draft.title ||
+      (method === 'transfer' ? 'Pembayaran Transfer Bank' : 'Pembayaran QRIS'),
+    amount: draft.amount ?? '',
+    time: rawTime ? String(rawTime).slice(0, 5) : '',
+    referenceId: draft.transaction_reference || draft.reference_id || '',
+    paymentMethod: method,
+    shift: draft.shift || 'pagi',
+    date: rawDate ? String(rawDate).slice(0, 10) : todayISO(),
+    notes:
+      draft.notes ||
+      (ocr.manual_input_required
+        ? 'Foto diterima dari HP, silakan lengkapi manual'
+        : 'Hasil ekstraksi OCR otomatis dari foto HP'),
+  };
+}
+
+export default function OcrConfirmationPage({
+  initialCapture = null,
+  onConfirmTransaction,
+  onCancel,
+}) {
+  const [formData, setFormData] = useState(() =>
+    initialCapture ? buildFormFromCapture(initialCapture) : { ...OCR_RESULT, date: todayISO() },
+  );
+  const [isManualMode, setIsManualMode] = useState(() =>
+    Boolean(initialCapture?.ocr_result?.manual_input_required),
+  );
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [imgState, setImgState] = useState('loading'); // 'loading' | 'ok' | 'error'
+
+  useEffect(() => {
+    if (!initialCapture) return;
+    setFormData(buildFormFromCapture(initialCapture));
+    setIsManualMode(Boolean(initialCapture?.ocr_result?.manual_input_required));
+    setImgState('loading');
+    setError('');
+  }, [initialCapture]);
 
   // Animasi masuk: dua frame agar keadaan tersembunyi sempat ter-paint sebelum transisi
   const [ready, setReady] = useState(prefersReducedMotion);
@@ -730,8 +770,11 @@ export default function OcrConfirmationPage({ onConfirmTransaction, onCancel }) 
     transition: `width 900ms ${EASE_OUT} ${settled ? 0 : BASE_DELAY + i * STAGGER + 350}ms`
   });
 
-  // Simulasi hasil cek duplikat dari backend. Tanpa ID transaksi (mode manual) tidak bisa dicek
-  const isDuplicate = !isManualMode;
+  // Simulasi hasil cek duplikat dari backend atau hasil nyata dari capture HP
+  const isDuplicate = initialCapture
+    ? Boolean(initialCapture?.ocr_result?.duplicate_check?.is_duplicate)
+    : !isManualMode;
+  const proofImageSrc = initialCapture?.ocr_result?.preview_data_url || SAMPLE_PROOF;
 
   const set = (key) => (e) => setFormData((prev) => ({ ...prev, [key]: e.target.value }));
   const setDirect = (key) => (value) => setFormData((prev) => ({ ...prev, [key]: value }));
@@ -748,31 +791,56 @@ export default function OcrConfirmationPage({ onConfirmTransaction, onCancel }) 
     }));
   };
 
-  const handleConfirm = (e) => {
+  const handleConfirm = async (e) => {
     e.preventDefault();
+    if (saving || saved) return;
 
     if (!formData.amount || Number(formData.amount) <= 0) {
       setError('Nominal harus diisi dengan benar');
       return;
     }
     setError('');
+    setSaving(true);
 
-    onConfirmTransaction({
-      title: formData.title,
-      type: 'pemasukan',
-      category: 'QRIS / Non-Tunai',
-      amount: Number(formData.amount),
-      date: formData.date,
-      time: formData.time,
-      referenceId: formData.referenceId,
-      paymentMethod: formData.paymentMethod,
-      shift: formData.shift,
-      notes: formData.notes,
-      proofUrl: SAMPLE_PROOF,
-      // Tanda duplikat tetap ikut tersimpan agar pemilik bisa meninjau
-      isDuplicate
-    });
-    setSaved(true);
+    const ocr = initialCapture?.ocr_result || {};
+    const paymentProofId =
+      ocr?.draft?.payment_proof_id ??
+      ocr?.proof?.proof_id ??
+      initialCapture?.payment_proof_id ??
+      null;
+    const duplicateMatches = Array.isArray(ocr?.duplicate_check?.matches)
+      ? ocr.duplicate_check.matches.map((m) => ({
+          matched_transaction_id: m.matched_transaction_id,
+          match_method: m.match_method,
+          ...(m.similarity_score !== undefined ? { similarity_score: m.similarity_score } : {}),
+        }))
+      : undefined;
+
+    try {
+      await onConfirmTransaction({
+        title: formData.title,
+        type: 'pemasukan',
+        category: 'QRIS / Non-Tunai',
+        amount: Number(formData.amount),
+        date: formData.date,
+        time: formData.time,
+        referenceId: formData.referenceId,
+        paymentMethod: formData.paymentMethod,
+        shift: formData.shift,
+        notes: formData.notes,
+        proofUrl: initialCapture ? proofImageSrc : SAMPLE_PROOF,
+        paymentProofId,
+        isManualInput: !paymentProofId || isManualMode || Boolean(ocr.manual_input_required),
+        duplicateMatches,
+        // Tanda duplikat tetap ikut tersimpan agar pemilik bisa meninjau
+        isDuplicate
+      });
+      setSaved(true);
+    } catch (err) {
+      setError(err?.message || 'Gagal menyimpan transaksi ke server');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const amountNumber = Number(formData.amount);
@@ -1040,7 +1108,7 @@ export default function OcrConfirmationPage({ onConfirmTransaction, onCancel }) 
                   <div aria-hidden="true" className="absolute inset-2 animate-pulse rounded-lg bg-[var(--border-default)] opacity-50" />
                 )}
                 <img
-                  src={SAMPLE_PROOF}
+                  src={proofImageSrc}
                   alt="Bukti pembayaran"
                   onLoad={() => setImgState('ok')}
                   onError={() => setImgState('error')}
@@ -1157,6 +1225,7 @@ export default function OcrConfirmationPage({ onConfirmTransaction, onCancel }) 
             <div className="flex flex-col gap-2 pt-2 sm:flex-row">
               <SparkleSaveButton
                 saved={saved}
+                saving={saving}
                 locked={!hasAmount}
                 label={isDuplicate ? 'Simpan dengan tanda Perlu ditinjau' : 'Konfirmasi dan simpan'}
               />
