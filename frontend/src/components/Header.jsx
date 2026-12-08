@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Bell, Check, Download, LogOut, Plus, Search, User, Wallet, X } from 'lucide-react';
+import { ArrowLeft, Bell, Check, Download, LogOut, Plus, Search, Settings, User, Wallet, X } from 'lucide-react';
 import { useMouseGlow } from '../hooks/useMouseGlow';
 
 const rp = (n) => 'Rp ' + Math.abs(n || 0).toLocaleString('id-ID');
@@ -567,6 +567,7 @@ function StyleThumb({ variant }) {
 export default function Header({
   currentUser,
   onLogout,
+  onOpenAccountSettings,
   searchQuery = '',
   setSearchQuery,
   tone: toneName = 'light',
@@ -1063,19 +1064,19 @@ export default function Header({
                         onKeyDown={onMenuKeyDown}
                         className={`hdr-menu absolute right-0 top-full z-50 mt-3 w-[min(17rem,calc(100vw-1.5rem))] rounded-[20px] border p-1.5 ${tone.menu}`}
                       >
-                        <div
-                          role="none"
-                          className={`hdr-menu-item flex items-center gap-3 border-b px-2.5 pb-3 pt-2.5 ${tone.menuHead}`}
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setShowMenu(false);
+                            onOpenAccountSettings?.();
+                          }}
                           style={{ '--i': 0 }}
+                          className={`hdr-menu-item flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm transition ${tone.menuItem}`}
                         >
-                          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[var(--royal-700)] text-xs font-semibold text-[var(--text-inverse)]">
-                            {hasName ? getInitials(userName) : <User className="h-4 w-4" />}
-                          </span>
-                          <span className="min-w-0 leading-tight">
-                            <span className={`block truncate text-sm font-medium ${tone.name}`}>{userName}</span>
-                            {userRole && <span className={`mt-0.5 block text-xs ${tone.role}`}>{userRole}</span>}
-                          </span>
-                        </div>
+                          <Settings className="h-4 w-4 shrink-0 opacity-75" />
+                          Setting akun
+                        </button>
 
                         {action && (
                           <button
@@ -1364,19 +1365,19 @@ export default function Header({
                   onKeyDown={onMenuKeyDown}
                   className={`hdr-menu absolute right-0 top-full z-50 w-64 rounded-[20px] border p-1.5 ${isNotch ? 'mt-4' : 'mt-3'} ${tone.menu}`}
                 >
-                  <div
-                    role="none"
-                    className={`hdr-menu-item flex items-center gap-3 border-b px-2.5 pb-3 pt-2.5 ${tone.menuHead}`}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setShowMenu(false);
+                      onOpenAccountSettings?.();
+                    }}
                     style={{ '--i': 0 }}
+                    className={`hdr-menu-item flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm transition ${tone.menuItem}`}
                   >
-                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[var(--royal-700)] text-xs font-semibold text-[var(--text-inverse)]">
-                      {hasName ? getInitials(userName) : <User className="h-4 w-4" />}
-                    </span>
-                    <span className="min-w-0 leading-tight">
-                      <span className={`block truncate text-sm font-medium ${tone.name}`}>{userName}</span>
-                      {userRole && <span className={`mt-0.5 block text-xs ${tone.role}`}>{userRole}</span>}
-                    </span>
-                  </div>
+                    <Settings className="h-4 w-4 shrink-0 opacity-75" />
+                    Setting akun
+                  </button>
                   {isXl && (
                     <div
                       role="group"

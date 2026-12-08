@@ -13,6 +13,14 @@ import api, {
   getMeRequest,
   checkOwnerOnlyRequest,
   extractTransactionProofRequest,
+  getTransactionsRequest,
+  createCashTransactionRequest,
+  createTransactionRequest,
+  updateTransactionRequest,
+  deleteTransactionRequest,
+  getDashboardSummaryRequest,
+  getRecapRequest,
+  mapBackendTransactionToUi,
   getStoredToken,
   setStoredToken,
   TOKEN_STORAGE_KEY,
@@ -173,6 +181,125 @@ describe('extractTransactionProofRequest', () => {
     expect(req.data.get('shift')).toBe('siang');
     expect(req.data.get('payment_method')).toBe('transfer');
     expect(req.data.get('file')).toBeTruthy();
+  });
+});
+
+// ── Transactions, Dashboard & Recap ────────────────────────────────────────
+describe('Transaction, Dashboard & Recap APIs', () => {
+  it('mengirim GET /transactions dengan query filter', async () => {
+    mock.onGet('/transactions').reply(200, {
+      status: 'success',
+      data: { transactions: [], pagination: { page: 1, limit: 20, total: 0, total_pages: 1 } },
+    });
+
+    const res = await getTransactionsRequest({ page: 1, limit: 20, shift: 'pagi' });
+    expect(res.status).toBe('success');
+    expect(mock.history.get[0].params).toEqual({ page: 1, limit: 20, shift: 'pagi' });
+  });
+
+  it('mengirim POST /transactions/cash untuk transaksi tunai', async () => {
+    mock.onPost('/transactions/cash').reply(201, {
+      status: 'success',
+      data: { transaction: { transaction_id: 10, title: 'Fotokopi', amount: 15000 } },
+    });
+
+    const res = await createCashTransactionRequest({
+      title: 'Fotokopi',
+      transaction_type: 'pemasukan',
+      amount: 15000,
+      shift: 'pagi',
+    });
+    expect(res.data.transaction.transaction_id).toBe(10);
+  });
+
+  it('mengirim POST /transactions untuk konfirmasi non-tunai', async () => {
+    mock.onPost('/transactions').reply(201, {
+      status: 'success',
+      data: { transaction: { transaction_id: 11, payment_method: 'qris' } },
+    });
+
+    const res = await createTransactionRequest({
+      title: 'Pembayaran QRIS',
+      transaction_type: 'pemasukan',
+      amount: 50000,
+      shift: 'pagi',
+      payment_method: 'qris',
+      payment_proof_id: 3,
+    });
+    expect(res.data.transaction.transaction_id).toBe(11);
+  });
+
+  it('mengirim PATCH /transactions/:id dan DELETE /transactions/:id', async () => {
+    mock.onPatch('/transactions/11').reply(200, {
+      status: 'success',
+      data: { transaction: { transaction_id: 11, transaction_status: 'terkonfirmasi' } },
+    });
+    mock.onDelete('/transactions/11').reply(200, {
+      status: 'success',
+      message: 'Transaksi berhasil dihapus',
+    });
+
+    const patchRes = await updateTransactionRequest(11, { transaction_status: 'terkonfirmasi' });
+    expect(patchRes.data.transaction.transaction_status).toBe('terkonfirmasi');
+
+    const delRes = await deleteTransactionRequest(11);
+    expect(delRes.status).toBe('success');
+  });
+
+  it('mengirim GET /dashboard/summary dan GET /recap', async () => {
+    mock.onGet('/dashboard/summary').reply(200, {
+      status: 'success',
+      data: { date: '2026-11-25', total_hari_ini: { total: 100000 } },
+    });
+    mock.onGet('/recap').reply(200, {
+      status: 'success',
+      data: { grand_total: 250000, groups: [] },
+    });
+
+    const dash = await getDashboardSummaryRequest('2026-11-25');
+    expect(dash.data.total_hari_ini.total).toBe(100000);
+    expect(mock.history.get[0].params).toEqual({ date: '2026-11-25' });
+
+    const recap = await getRecapRequest({ dateFrom: '2026-11-01', dateTo: '2026-11-30', groupBy: 'date,shift' });
+    expect(recap.data.grand_total).toBe(250000);
+    expect(mock.history.get[1].params).toEqual({
+      date_from: '2026-11-01',
+      date_to: '2026-11-30',
+      group_by: 'date,shift',
+    });
+  });
+
+  it('memetakan row backend ke format UI dengan benar', () => {
+    const mapped = mapBackendTransactionToUi({
+      transaction_id: 7,
+      title: 'Print Warna',
+      transaction_type: 'pemasukan',
+      amount: 25000,
+      transaction_date: '2026-11-25',
+      transaction_time: '09:15:00',
+      transaction_status: 'perlu_ditinjau',
+      shift_name: 'pagi',
+      payment_method: 'qris',
+      category_name: 'Percetakan & ATK',
+      payment_proof_id: 99,
+      is_duplicate: true,
+    });
+
+    expect(mapped).toMatchObject({
+      id: 'TRX-007',
+      transactionId: 7,
+      title: 'Print Warna',
+      type: 'pemasukan',
+      amount: 25000,
+      date: '2026-11-25',
+      time: '09:15',
+      shift: 'pagi',
+      paymentMethod: 'qris',
+      category: 'Percetakan & ATK',
+      paymentProofId: 99,
+      hasProof: true,
+      isDuplicate: true,
+    });
   });
 });
 

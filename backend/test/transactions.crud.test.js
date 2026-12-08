@@ -14,8 +14,14 @@ function createInMemoryPool() {
   const state = {
     nextTrxId: 1,
     nextAuditId: 1,
+    nextDuplicateCheckId: 1,
     transactions: [],
     auditLogs: [],
+    paymentProofs: [
+      { proof_id: '501', sha256_hash: 'sha-proof-501', image_phash: null },
+      { proof_id: '502', sha256_hash: 'sha-proof-501', image_phash: null },
+    ],
+    duplicateChecks: [],
     shiftTypes: [
       { shift_type_id: '1', shift_name: 'pagi' },
       { shift_type_id: '2', shift_name: 'siang' },
@@ -55,6 +61,57 @@ function createInMemoryPool() {
     if (q.startsWith('SELECT category_id FROM categories')) {
       const found = state.categories.find((c) => Number(c.category_id) === Number(params[0]) && c.is_active);
       return { rowCount: found ? 1 : 0, rows: found ? [found] : [] };
+    }
+
+    if (q.startsWith('SELECT proof_id, sha256_hash FROM payment_proofs')) {
+      const found = state.paymentProofs.find((p) => Number(p.proof_id) === Number(params[0]));
+      return { rowCount: found ? 1 : 0, rows: found ? [found] : [] };
+    }
+
+    if (q.startsWith('SELECT image_phash FROM payment_proofs')) {
+      const found = state.paymentProofs.find((p) => Number(p.proof_id) === Number(params[0]));
+      return { rowCount: found ? 1 : 0, rows: found ? [found] : [] };
+    }
+
+    if (q.includes('WHERE pp.sha256_hash = $1')) {
+      const matches = state.transactions
+        .filter((t) => !['ditolak', 'cancelled'].includes(t.transaction_status))
+        .filter((t) => {
+          const proof = state.paymentProofs.find((p) => Number(p.proof_id) === Number(t.payment_proof_id));
+          return proof && proof.sha256_hash === params[0] && Number(proof.proof_id) !== Number(params[1]);
+        });
+      return { rowCount: matches.length, rows: matches };
+    }
+
+    if (q.includes('WHERE LOWER(TRIM(t.external_trx_id)) = LOWER($1)')) {
+      const matches = state.transactions
+        .filter((t) => !['ditolak', 'cancelled'].includes(t.transaction_status))
+        .filter((t) => t.external_trx_id && t.external_trx_id.trim().toLowerCase() === String(params[0]).trim().toLowerCase());
+      return { rowCount: matches.length, rows: matches };
+    }
+
+    if (q.startsWith('INSERT INTO duplicate_checks')) {
+      state.duplicateChecks.push({
+        duplicate_check_id: String(state.nextDuplicateCheckId++),
+        proof_id: params[0] ? String(params[0]) : null,
+        matched_transaction_id: params[1] ? String(params[1]) : null,
+        match_method: params.length === 4 ? params[2] : 'manual_flag',
+        similarity_score: params.length === 4 ? params[3] : null,
+        review_status: 'pending',
+        review_by: null,
+      });
+      return { rowCount: 1, rows: [] };
+    }
+
+    if (q.startsWith('UPDATE duplicate_checks SET review_status')) {
+      for (const dc of state.duplicateChecks) {
+        if (Number(dc.proof_id) === Number(params[2]) && dc.review_status === 'pending') {
+          dc.review_status = params[0];
+          dc.review_by = String(params[1]);
+          dc.reviewed_at = new Date().toISOString();
+        }
+      }
+      return { rowCount: 1, rows: [] };
     }
 
     // Idempotency check
@@ -140,7 +197,14 @@ function createInMemoryPool() {
       const trxId = Number(params[params.length - 1]);
       const idx = state.transactions.findIndex((t) => Number(t.transaction_id) === trxId);
       if (idx === -1) return { rowCount: 0, rows: [] };
-      const updated = { ...state.transactions[idx], amount: String(params[0]), update_at: new Date().toISOString() };
+      const updated = { ...state.transactions[idx], update_at: new Date().toISOString() };
+      const setPart = q.slice('UPDATE transaction SET '.length, q.indexOf(' WHERE '));
+      for (const assignment of setPart.split(',')) {
+        const [colRaw, paramRaw] = assignment.split('=').map((s) => s.trim());
+        const paramIdx = Number(paramRaw.replace('$', '')) - 1;
+        if (colRaw === 'amount') updated.amount = String(params[paramIdx]);
+        else if (colRaw !== 'update_at') updated[colRaw] = params[paramIdx];
+      }
       state.transactions[idx] = updated;
       return { rowCount: 1, rows: [updated] };
     }
@@ -369,5 +433,82 @@ describe('Transactions Endpoints', () => {
       .set('Authorization', `Bearer ${ownerToken}`);
     assert.equal(ownerDelete.status, 200);
     assert.equal(db.state.auditLogs.map((l) => l.action).join(','), 'CREATE,UPDATE,DELETE');
+  });
+
+  it('POST /transactions menolak payment_proof_id tidak ditemukan (404), dan menyimpan status perlu_ditinjau + duplicate_checks saat terindikasi duplikat', async () => {
+    const db = createInMemoryPool();
+    const service = new TransactionService({ pool: db.pool, query: db.query });
+    const app = createApp({ transactionService: service });
+
+    // 1. payment_proof_id tidak ada -> 404 NOT_FOUND
+    const missingProof = await request(app)
+      .post('/transactions')
+      .set('Authorization', `Bearer ${employeeToken}`)
+      .send({
+        title: 'QRIS Proof Hilang',
+        transaction_type: 'pemasukan',
+        amount: 50000,
+        shift: 'pagi',
+        payment_method: 'qris',
+        payment_proof_id: 9999,
+      });
+    assert.equal(missingProof.status, 404);
+    assert.equal(missingProof.body.error.code, 'NOT_FOUND');
+
+    // 2. Simpan transaksi pertama dengan proof 501 (sukses normal -> terkonfirmasi)
+    const first = await request(app)
+      .post('/transactions')
+      .set('Authorization', `Bearer ${employeeToken}`)
+      .send({
+        title: 'Pembayaran QRIS 1',
+        transaction_type: 'pemasukan',
+        amount: 145000,
+        shift: 'pagi',
+        payment_method: 'qris',
+        payment_proof_id: 501,
+        transaction_reference: 'NMID-992144812',
+      });
+    assert.equal(first.status, 201);
+    assert.equal(first.body.data.transaction.transaction_status, 'terkonfirmasi');
+    assert.equal(first.body.data.transaction.is_duplicate, false);
+    assert.equal(db.state.duplicateChecks.length, 0);
+
+    // 3. Simpan transaksi kedua dengan proof 502 (SHA-256 sama dengan 501 & ref sama) -> otomatis perlu_ditinjau + duplicate_checks
+    const second = await request(app)
+      .post('/transactions')
+      .set('Authorization', `Bearer ${employeeToken}`)
+      .send({
+        title: 'Pembayaran QRIS Duplikat',
+        transaction_type: 'pemasukan',
+        amount: 145000,
+        shift: 'pagi',
+        payment_method: 'qris',
+        payment_proof_id: 502,
+        transaction_reference: 'NMID-992144812',
+        is_duplicate: true,
+      });
+    assert.equal(second.status, 201);
+    assert.equal(second.body.data.transaction.transaction_status, 'perlu_ditinjau');
+    assert.equal(second.body.data.transaction.is_duplicate, true);
+    assert.equal(db.state.duplicateChecks.length, 1);
+    assert.equal(db.state.duplicateChecks[0].proof_id, '502');
+    assert.equal(db.state.duplicateChecks[0].matched_transaction_id, String(first.body.data.transaction.transaction_id));
+    assert.equal(db.state.duplicateChecks[0].match_method, 'sha256_exact');
+    assert.equal(db.state.duplicateChecks[0].review_status, 'pending');
+
+    // 4. Owner menyetujui via PATCH /transactions/:id -> duplicate_checks.review_status jadi 'approved'
+    const dupTrxId = second.body.data.transaction.transaction_id;
+    const approveRes = await request(app)
+      .patch(`/transactions/${dupTrxId}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        transaction_status: 'terkonfirmasi',
+        is_duplicate: false,
+      });
+    assert.equal(approveRes.status, 200);
+    assert.equal(approveRes.body.data.transaction.transaction_status, 'terkonfirmasi');
+    assert.equal(approveRes.body.data.transaction.is_duplicate, false);
+    assert.equal(db.state.duplicateChecks[0].review_status, 'approved');
+    assert.equal(db.state.duplicateChecks[0].review_by, '1');
   });
 });

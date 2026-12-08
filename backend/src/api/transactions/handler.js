@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import InvariantError from '../../exceptions/InvariantError.js';
 import PayloadTooLargeError from '../../exceptions/PayloadTooLargeError.js';
+import ProofExtractionService from '../../services/ProofExtractionService.js';
 import { MAX_PROOF_FILE_BYTES } from '../../validator/transactions/index.js';
 
 /**
@@ -152,16 +153,21 @@ function buildMockExtractPayload({ scenario, shift, paymentMethod, proofMeta }) 
 }
 
 /**
- * Handler endpoint transaksi (CRUD + mock extract).
+ * Handler endpoint transaksi (CRUD + AI OCR extract).
  * Versi Express — req.user menggantikan request.auth.credentials Hapi.
  * req.file (dari multer) menggantikan request.payload.file (Hapi stream).
  */
 class TransactionsHandler {
   /**
-   * @param {{ service: import('../../services/TransactionService.js').default, validator: Object }} deps
+   * @param {{
+   *   service: import('../../services/TransactionService.js').default,
+   *   extractionService?: ProofExtractionService,
+   *   validator: Object,
+   * }} deps
    */
-  constructor({ service, validator }) {
+  constructor({ service, extractionService = new ProofExtractionService(), validator }) {
     this._service = service;
+    this._extractionService = extractionService;
     this._validator = validator;
 
     this.postExtractTransactionHandler = this.postExtractTransactionHandler.bind(this);
@@ -174,8 +180,9 @@ class TransactionsHandler {
   }
 
   /* ================================================================
-   * POST /transactions/extract  (mock)
+   * POST /transactions/extract
    * Menerima multipart/form-data via multer (req.file + req.body).
+   * Memanggil layanan AI OCR nyata; mock hanya aktif jika mock_scenario dikirim eksplisit.
    * ================================================================ */
   async postExtractTransactionHandler(req, res, next) {
     try {
@@ -200,25 +207,39 @@ class TransactionsHandler {
         );
       }
 
-      const sha256Hash = crypto.createHash('sha256').update(buffer).digest('hex');
-      const ext = path.extname(filename) || '.jpg';
-      const proofMeta = {
-        proof_id: 501,
-        storage_key: `proofs/2026/11/25/mock-proof-${sha256Hash.slice(0, 8)}${ext}`,
-        original_filename: filename,
-        mime_type: mimeType,
-        file_size: buffer.length,
-        sha256_hash: sha256Hash,
-      };
+      if (mockScenario) {
+        const sha256Hash = crypto.createHash('sha256').update(buffer).digest('hex');
+        const ext = path.extname(filename) || '.jpg';
+        const proofMeta = {
+          proof_id: 501,
+          storage_key: `proofs/2026/11/25/mock-proof-${sha256Hash.slice(0, 8)}${ext}`,
+          original_filename: filename,
+          mime_type: mimeType,
+          file_size: buffer.length,
+          sha256_hash: sha256Hash,
+        };
 
-      const mockResult = buildMockExtractPayload({
-        scenario: mockScenario, shift, paymentMethod, proofMeta,
+        const mockResult = buildMockExtractPayload({
+          scenario: mockScenario, shift, paymentMethod, proofMeta,
+        });
+
+        return res.status(200).json({
+          status: 'success',
+          message: mockResult.message,
+          data: mockResult.data,
+        });
+      }
+
+      const result = await this._extractionService.extractAndPrepareDraft({
+        file: { filename, mimeType, buffer },
+        metadata: { shift, payment_method: paymentMethod },
+        user: req.user,
       });
 
       return res.status(200).json({
         status: 'success',
-        message: mockResult.message,
-        data: mockResult.data,
+        message: result.message,
+        data: result.data,
       });
     } catch (err) {
       return next(err);
