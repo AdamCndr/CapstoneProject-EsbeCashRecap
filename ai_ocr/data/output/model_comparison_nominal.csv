@@ -1,0 +1,5 @@
+model,gkf5_oof_top1_acc,test_top1_accuracy,test_candidate_f1,train_time_s,infer_ms_per_receipt
+Baseline_Regex,98.99,100.0,,0.0,0.096
+LogisticRegression,98.99,100.0,100.0,0.009,0.018
+RandomForest,98.99,100.0,100.0,0.566,2.437
+MLP_NeuralNet,98.99,100.0,100.0,0.348,0.017

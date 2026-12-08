@@ -1,0 +1,18 @@
+numpy==2.5.5
+opencv-python-headless==5.1.0.95
+pandas==3.1.1
+pillow==13.0.0
+python-dateutil==4.0.0
+tzdata==2026.6
+
+# Library untuk Benchmark 2 Metode OCR (RapidOCR & Gemini API)
+rapidocr>=2.0.0
+onnxruntime>=1.19.0
+google-genai>=1.0.0
+python-dotenv>=1.0.0
+pydantic>=2.0.0
+
+# Library untuk Pelatihan & Evaluasi Model ML/DL
+scikit-learn>=1.5.0
+scipy>=1.10.0
+joblib>=1.4.0
