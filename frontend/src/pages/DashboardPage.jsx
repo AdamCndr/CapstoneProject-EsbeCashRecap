@@ -1400,7 +1400,7 @@ export default function DashboardPage({
                 ref={tiltNet.ref}
                 onMouseMove={tiltNet.onMouseMove}
                 onMouseLeave={tiltNet.onMouseLeave}
-                className="col-span-2 rounded-2xl bg-[var(--glass-subtle)] border border-[var(--glass-border)] backdrop-blur-xl shadow-[var(--shadow-glass-card)] p-3.5 sm:p-4"
+                className="col-span-2 min-h-[7.75rem] rounded-2xl bg-[var(--glass-subtle)] border border-[var(--glass-border)] backdrop-blur-xl shadow-[var(--shadow-glass-card)] p-3.5 sm:min-h-[8.5rem] sm:p-4"
                 style={reveal(2, 12)}
               >
                 <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
@@ -1418,7 +1418,7 @@ export default function DashboardPage({
                     </span>
                   )}
                 </div>
-                <p className="text-xl sm:text-2xl lg:text-3xl font-semibold tracking-tight tabular-nums mt-2 break-words">
+                <p className="whitespace-nowrap text-[clamp(1.125rem,1.8vw,1.75rem)] font-semibold tracking-tight tabular-nums mt-2">
                   {totalBersih < 0 ? '−' : ''}
                   {rp(totalBersih)}
                 </p>
@@ -1452,7 +1452,7 @@ export default function DashboardPage({
                 ref={tiltTrx.ref}
                 onMouseMove={tiltTrx.onMouseMove}
                 onMouseLeave={tiltTrx.onMouseLeave}
-                className="rounded-2xl bg-[var(--glass-subtle)] border border-[var(--glass-border)] backdrop-blur-xl shadow-[var(--shadow-glass-card)] p-3 sm:p-4 flex flex-col"
+                className="min-h-[7.75rem] rounded-2xl bg-[var(--glass-subtle)] border border-[var(--glass-border)] backdrop-blur-xl shadow-[var(--shadow-glass-card)] p-3 sm:min-h-[8.5rem] sm:p-4 flex flex-col"
                 style={reveal(3, 12)}
               >
                 <p className="flex items-center gap-2 text-xs text-[color:var(--glass-text-soft)]">
@@ -1481,7 +1481,7 @@ export default function DashboardPage({
                 ref={tiltNota.ref}
                 onMouseMove={tiltNota.onMouseMove}
                 onMouseLeave={tiltNota.onMouseLeave}
-                className="rounded-2xl bg-[var(--glass-subtle)] border border-[var(--glass-border)] backdrop-blur-xl shadow-[var(--shadow-glass-card)] p-3 sm:p-4 flex flex-col"
+                className="min-h-[7.75rem] rounded-2xl bg-[var(--glass-subtle)] border border-[var(--glass-border)] backdrop-blur-xl shadow-[var(--shadow-glass-card)] p-3 sm:min-h-[8.5rem] sm:p-4 flex flex-col"
                 style={reveal(4, 12)}
               >
                 <p className="flex items-center gap-2 text-xs text-[color:var(--glass-text-soft)]">
