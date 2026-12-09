@@ -23,6 +23,12 @@ _NON_PAYMENT_LINE_RE = re.compile(
     flags=re.IGNORECASE,
 )
 
+_FEE_AMOUNT_RE = re.compile(
+    r'\b(?:fee|biaya\s*(?:admin(?:istrasi)?|transfer|layanan))'
+    r'\s*[:=]?\s*(?:\|\s*)?(?:(?:rp\.?|idr)\s*)?\d+(?:[.,]\d+)*',
+    re.IGNORECASE,
+)
+
 # Urutan prioritas penting: cek pengirim/aplikasi sebelum acquirer merchant (BSI sering muncul sebagai acquirer)
 _SUMBER_PATTERNS: List[Tuple[str, str]] = [
     ("BCA Syariah", r'\bbca\s*syariah\b'),
@@ -107,8 +113,14 @@ def clean_nominal(raw_text: str) -> Optional[int]:
     return None
 
 
+def without_fee_amounts(text: str) -> str:
+    """Hapus nilai yang melekat pada label biaya, termasuk di baris OCR berikutnya."""
+    return _FEE_AMOUNT_RE.sub(' ', text)
+
+
 def extract_nominal(text: str) -> Optional[int]:
     """Mencari nominal pembayaran utama pada teks struk QRIS/Transfer."""
+    text = without_fee_amounts(text)
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     clean_lines_text = "\n".join(line for line in lines if not _NON_PAYMENT_LINE_RE.search(line))
     search_space = clean_lines_text if clean_lines_text else text
@@ -174,7 +186,7 @@ def extract_tanggal_iso(text: str) -> Optional[str]:
         return f"{iso_match.group(1)}-{iso_match.group(2)}-{iso_match.group(3)}"
 
     named_match = re.search(
-        rf'\b(\d{{1,2}})[\s/\-]+({_MONTH_PATTERN})[\s/\-]*(\d{{2,4}})\b',
+        rf'\b(\d{{1,2}})[\s/\-]*({_MONTH_PATTERN})[\s/\-]*(\d{{2,4}})\b',
         text,
         flags=re.IGNORECASE,
     )
