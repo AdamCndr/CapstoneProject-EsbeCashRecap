@@ -281,6 +281,80 @@ function saveCsv(csv, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function savePdf(rows, cols, { minus, totals, title }) {
+  const esc = (v) =>
+    String(v ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+
+  const headerHtml = cols.map((c) => `<th>${esc(c.label)}</th>`).join('');
+  const bodyHtml = rows
+    .map(
+      (t) =>
+        `<tr>${cols
+          .map((c) => {
+            const val = c.get(t, { minus });
+            const cls = c.key === 'nominal' ? ' class="num"' : '';
+            const display = c.key === 'nominal' ? `Rp ${Number(val).toLocaleString('id-ID')}` : val;
+            return `<td${cls}>${esc(display)}</td>`;
+          })
+          .join('')}</tr>`
+    )
+    .join('');
+
+  let summaryHtml = '';
+  if (totals) {
+    let masuk = 0;
+    let keluar = 0;
+    rows.forEach((t) => {
+      if (t.type === 'pengeluaran') keluar += Number(t.amount || 0);
+      else masuk += Number(t.amount || 0);
+    });
+    summaryHtml = `
+      <div class="summary">
+        <div><span>Jumlah transaksi</span><strong>${rows.length}</strong></div>
+        <div><span>Total pemasukan</span><strong>Rp ${masuk.toLocaleString('id-ID')}</strong></div>
+        <div><span>Total pengeluaran</span><strong>Rp ${keluar.toLocaleString('id-ID')}</strong></div>
+        <div><span>Kas bersih</span><strong>Rp ${(masuk - keluar).toLocaleString('id-ID')}</strong></div>
+      </div>`;
+  }
+
+  const win = window.open('', '_blank', 'width=960,height=720');
+  if (!win) return;
+  win.document.write(`<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <title>${esc(title)}</title>
+  <style>
+    @page { size: landscape; margin: 12mm; }
+    body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; font-size: 11px; margin: 0; }
+    h1 { font-size: 16px; margin: 0 0 4px; }
+    .meta { color: #64748b; font-size: 11px; margin-bottom: 12px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; }
+    th { background: #f1f5f9; font-weight: 600; }
+    td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .summary { margin-top: 14px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+    .summary div { border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px 10px; background: #f8fafc; }
+    .summary span { display: block; color: #64748b; font-size: 10px; }
+    .summary strong { font-size: 13px; }
+  </style>
+</head>
+<body>
+  <h1>${esc(title)}</h1>
+  <div class="meta">Dicetak pada ${esc(new Date().toLocaleString('id-ID'))} · ${rows.length} transaksi</div>
+  <table><thead><tr>${headerHtml}</tr></thead><tbody>${bodyHtml}</tbody></table>
+  ${summaryHtml}
+</body>
+</html>`);
+  win.document.close();
+  win.focus();
+  setTimeout(() => win.print(), 250);
+}
+
 const exportSelectCls =
   'h-10 w-full rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] px-3 text-[13px] text-[var(--text-main)] outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--royal-300)]';
 const btnPrimaryCls =
@@ -355,6 +429,7 @@ function ExportModal({ open, onClose, transactions, viewRows, viewDetail, viewSl
   const [xMethod, setXMethod] = useState('semua');
   const [xProof, setXProof] = useState('semua');
   const [cols, setCols] = useState(() => Object.fromEntries(EXPORT_COLUMNS.map((c) => [c.key, true])));
+  const [format, setFormat] = useState('csv'); // csv | pdf
   const [sep, setSep] = useState(';');
   const [order, setOrder] = useState('desc');
   const [minus, setMinus] = useState(false);
@@ -467,12 +542,16 @@ function ExportModal({ open, onClose, transactions, viewRows, viewDetail, viewSl
       : scope === 'rentang'
         ? `riwayat-transaksi-${[lo, hi].filter(Boolean).join('_') || 'rentang'}`
         : 'riwayat-transaksi-semua';
-  const cleanName = fileName.replace(/[\\/:*?"<>|]+/g, '-').replace(/\.csv$/i, '').trim();
+  const cleanName = fileName.replace(/[\\/:*?"<>|]+/g, '-').replace(/\.(csv|pdf)$/i, '').trim();
   const canDownload = rows.length > 0 && selectedCols.length > 0;
 
   const download = () => {
     if (!canDownload) return;
-    saveCsv(buildCsv(rows, selectedCols, { sep, minus, totals }), `${cleanName || autoName}.csv`);
+    if (format === 'pdf') {
+      savePdf(rows, selectedCols, { minus, totals, title: cleanName || autoName });
+    } else {
+      saveCsv(buildCsv(rows, selectedCols, { sep, minus, totals }), `${cleanName || autoName}.csv`);
+    }
     onClose();
   };
 
@@ -503,7 +582,7 @@ function ExportModal({ open, onClose, transactions, viewRows, viewDetail, viewSl
         <div className="flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] px-4 py-3 sm:px-5 sm:py-4">
           <div className="min-w-0">
             <h3 id={titleId} className="text-base font-semibold leading-6 text-[var(--text-main)]">
-              Ekspor ke CSV
+              Ekspor Data
             </h3>
             <p className="mt-0.5 text-xs leading-4 text-[var(--text-muted)]">Atur isi dan format file sebelum diunduh</p>
           </div>
@@ -652,20 +731,34 @@ function ExportModal({ open, onClose, transactions, viewRows, viewDetail, viewSl
             <h4 className={sectionTitle}>Format file</h4>
             <div className="space-y-3">
               <div>
-                <span className={fieldLabel}>Pemisah kolom</span>
+                <span className={fieldLabel}>Jenis file</span>
                 <OptSeg
-                  label="Pemisah kolom"
-                  value={sep}
-                  onChange={setSep}
+                  label="Jenis file"
+                  value={format}
+                  onChange={setFormat}
                   options={[
-                    { value: ';', label: 'Titik koma ( ; )' },
-                    { value: ',', label: 'Koma ( , )' }
+                    { value: 'csv', label: 'CSV (.csv)' },
+                    { value: 'pdf', label: 'PDF (.pdf)' }
                   ]}
                 />
-                <p className="mt-1 text-xs text-[var(--text-muted)]">
-                  Excel berbahasa Indonesia biasanya membaca titik koma. Google Sheets membaca keduanya.
-                </p>
               </div>
+              {format === 'csv' && (
+                <div>
+                  <span className={fieldLabel}>Pemisah kolom</span>
+                  <OptSeg
+                    label="Pemisah kolom"
+                    value={sep}
+                    onChange={setSep}
+                    options={[
+                      { value: ';', label: 'Titik koma ( ; )' },
+                      { value: ',', label: 'Koma ( , )' }
+                    ]}
+                  />
+                  <p className="mt-1 text-xs text-[var(--text-muted)]">
+                    Excel berbahasa Indonesia biasanya membaca titik koma. Google Sheets membaca keduanya.
+                  </p>
+                </div>
+              )}
               <div>
                 <span className={fieldLabel}>Urutan</span>
                 <OptSeg
@@ -708,18 +801,24 @@ function ExportModal({ open, onClose, transactions, viewRows, viewDetail, viewSl
                     placeholder={autoName}
                     className={exportSelectCls}
                   />
-                  <span className="shrink-0 text-[13px] text-[var(--text-muted)]">.csv</span>
+                  <span className="shrink-0 text-[13px] text-[var(--text-muted)]">.{format}</span>
                 </div>
               </label>
             </div>
           </section>
 
-          <section>
-            <h4 className={sectionTitle}>Contoh isi file</h4>
-            <pre className="max-h-28 overflow-auto rounded-xl border border-[var(--border-default)] bg-[var(--surface-muted)] p-3 font-mono text-[11px] leading-5 text-[var(--text-main)] shadow-[inset_0_2px_6px_rgba(15,23,42,0.07)]">
-              {selectedCols.length ? preview : 'Pilih minimal satu kolom.'}
-            </pre>
-          </section>
+          {format === 'csv' ? (
+            <section>
+              <h4 className={sectionTitle}>Contoh isi file</h4>
+              <pre className="max-h-28 overflow-auto rounded-xl border border-[var(--border-default)] bg-[var(--surface-muted)] p-3 font-mono text-[11px] leading-5 text-[var(--text-main)] shadow-[inset_0_2px_6px_rgba(15,23,42,0.07)]">
+                {selectedCols.length ? preview : 'Pilih minimal satu kolom.'}
+              </pre>
+            </section>
+          ) : (
+            <p className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-muted)] px-3 py-2.5 text-xs text-[var(--text-muted)]">
+              Dokumen PDF akan dibuka pada jendela cetak browser. Pilih <strong>Simpan sebagai PDF</strong> pada tujuan cetak.
+            </p>
+          )}
         </div>
 
         <div className="flex flex-col gap-3 border-t border-[var(--border-subtle)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
@@ -774,7 +873,7 @@ export default function HistoryPage({
   const [proofStatus, setProofStatus] = useState('loading'); // loading | ok | error
   const [proofZoom, setProofZoom] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
-  const [confirmReset, setConfirmReset] = useState(false);
+  const [onlyDuplicates, setOnlyDuplicates] = useState(false);
   const [sort, setSort] = useState({ key: null, dir: 'asc' });
   const [columnFilters, setColumnFilters] = useState({});
   const [panelOpen, setPanelOpen] = useState(false);
@@ -877,6 +976,8 @@ export default function HistoryPage({
     return options;
   }, [baseFiltered, visibleColumns]);
 
+  const duplicateCount = useMemo(() => transactions.filter((t) => t.isDuplicate).length, [transactions]);
+
   const filteredTransactions = useMemo(() => {
     const queries = Object.entries(columnFilters)
       .map(([key, value]) => [key, String(value || '').trim()])
@@ -887,6 +988,10 @@ export default function HistoryPage({
         queries.every(([key, value]) => visibleColumns.find((col) => col.key === key)?.text(t) === value)
       )
       : baseFiltered;
+
+    if (onlyDuplicates) {
+      rows = rows.filter((t) => t.isDuplicate);
+    }
 
     if (!sort.key) return rows;
     const col = visibleColumns.find((c) => c.key === sort.key);
@@ -901,12 +1006,12 @@ export default function HistoryPage({
           : String(av).localeCompare(String(bv), 'id', { sensitivity: 'base' });
       return sort.dir === 'asc' ? cmp : -cmp;
     });
-  }, [baseFiltered, columnFilters, sort, visibleColumns]);
+  }, [baseFiltered, columnFilters, sort, visibleColumns, onlyDuplicates]);
 
   // Daftar dibagi per halaman (10/15/20 transaksi). Ganti filter, urutan, atau jumlah per halaman → kembali ke halaman 1.
   useEffect(() => {
     setPage(1);
-  }, [dateMode, selectedDay, filterShift, filterType, filterMethod, q, columnFilters, sort, pageSize]);
+  }, [dateMode, selectedDay, filterShift, filterType, filterMethod, q, columnFilters, sort, pageSize, onlyDuplicates]);
   const totalPages = Math.max(1, Math.ceil(filteredTransactions.length / pageSize));
   const currentPage = Math.min(page, totalPages);
   const shownTransactions = useMemo(
@@ -1108,29 +1213,21 @@ export default function HistoryPage({
                   Catat pendapatan
                 </button>
               )}
-              {userRole === 'Pemilik' && onResetMockData &&
-                (confirmReset ? (
-                  <>
-                    <span className="text-sm text-[color:var(--glass-text-soft)]">Kembalikan ke data contoh?</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onResetMockData();
-                        setConfirmReset(false);
-                      }}
-                      className={heroBtn}
-                    >
-                      Ya, reset
-                    </button>
-                    <button type="button" onClick={() => setConfirmReset(false)} className={heroBtnGhost}>
-                      Batal
-                    </button>
-                  </>
-                ) : (
-                  <button type="button" onClick={() => setConfirmReset(true)} className={heroBtnGhost}>
-                    Reset data contoh
-                  </button>
-                ))}
+              {userRole === 'Pemilik' && (
+                <button
+                  type="button"
+                  onClick={() => setOnlyDuplicates((v) => !v)}
+                  aria-pressed={onlyDuplicates}
+                  className={`${heroBtn} min-w-[14.5rem] justify-center whitespace-nowrap`}
+                >
+                  {onlyDuplicates ? 'Tampilkan semua transaksi' : 'Cek transaksi duplikat'}
+                  {duplicateCount > 0 && (
+                    <span className="ml-1 inline-flex min-w-5 items-center justify-center rounded-full bg-[var(--cash-out)] px-1.5 py-0.5 text-[11px] font-bold leading-none text-white">
+                      {duplicateCount}
+                    </span>
+                  )}
+                </button>
+              )}
             </div>
           </div>
 
@@ -1145,14 +1242,14 @@ export default function HistoryPage({
                 ref={tiltNet.ref}
                 onMouseMove={tiltNet.onMouseMove}
                 onMouseLeave={tiltNet.onMouseLeave}
-                className="group col-span-2 flex min-w-0 flex-col rounded-2xl border border-[var(--glass-border)] bg-[var(--glass-subtle)] p-3.5 shadow-[var(--shadow-glass-card)] backdrop-blur-xl sm:col-span-1 sm:p-4"
+                className="group col-span-2 flex min-h-[7.75rem] min-w-0 flex-col rounded-2xl border border-[var(--glass-border)] bg-[var(--glass-subtle)] p-3.5 shadow-[var(--shadow-glass-card)] backdrop-blur-xl sm:col-span-1 sm:min-h-[8.5rem] sm:p-4"
                 style={reveal(2, 12)}
               >
                 <p className="flex items-center gap-2 text-xs text-[color:var(--glass-text-soft)]">
                   <Wallet className={`h-4 w-4 text-[var(--text-inverse)] ${ICON_HOVER}`} aria-hidden="true" />
                   Kas bersih
                 </p>
-                <p className="mt-2 break-words text-xl font-semibold tracking-tight tabular-nums sm:text-2xl">
+                <p className="mt-2 whitespace-nowrap text-[clamp(1rem,1.5vw,1.375rem)] font-semibold tracking-tight tabular-nums">
                   {stats.net < 0 ? '−' : ''}
                   {formatRupiah(Math.abs(stats.net))}
                 </p>
@@ -1177,7 +1274,7 @@ export default function HistoryPage({
                 ref={tiltTrx.ref}
                 onMouseMove={tiltTrx.onMouseMove}
                 onMouseLeave={tiltTrx.onMouseLeave}
-                className="group flex min-w-0 flex-col rounded-2xl border border-[var(--glass-border)] bg-[var(--glass-subtle)] p-3 shadow-[var(--shadow-glass-card)] backdrop-blur-xl sm:p-4"
+                className="group flex min-h-[7.75rem] min-w-0 flex-col rounded-2xl border border-[var(--glass-border)] bg-[var(--glass-subtle)] p-3 shadow-[var(--shadow-glass-card)] backdrop-blur-xl sm:min-h-[8.5rem] sm:p-4"
                 style={reveal(3, 12)}
               >
                 <p className="flex items-center gap-2 text-xs text-[color:var(--glass-text-soft)]">
@@ -1209,7 +1306,7 @@ export default function HistoryPage({
                 ref={tiltNota.ref}
                 onMouseMove={tiltNota.onMouseMove}
                 onMouseLeave={tiltNota.onMouseLeave}
-                className="group flex min-w-0 flex-col rounded-2xl border border-[var(--glass-border)] bg-[var(--glass-subtle)] p-3 shadow-[var(--shadow-glass-card)] backdrop-blur-xl sm:p-4"
+                className="group flex min-h-[7.75rem] min-w-0 flex-col rounded-2xl border border-[var(--glass-border)] bg-[var(--glass-subtle)] p-3 shadow-[var(--shadow-glass-card)] backdrop-blur-xl sm:min-h-[8.5rem] sm:p-4"
                 style={reveal(4, 12)}
               >
                 <p className="flex items-center gap-2 text-xs text-[color:var(--glass-text-soft)]">
@@ -1264,11 +1361,11 @@ export default function HistoryPage({
               <button
                 type="button"
                 onClick={() => setExportOpen(true)}
-                aria-label="Ekspor ke CSV"
+                aria-label="Ekspor data"
                 className={`${btnSecondary} group h-10 shrink-0 px-3`}
               >
                 <Download {...ico} className={iconCls()} />
-                <span className="max-sm:hidden">Ekspor CSV</span>
+                <span className="max-sm:hidden">Ekspor</span>
               </button>
             </div>
           }
