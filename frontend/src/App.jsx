@@ -77,12 +77,39 @@ const prefersReducedMotion = () =>
   typeof window !== 'undefined' &&
   !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-function MainApp() {
-  // 1. Autentikasi Pengguna (Selalu mulai dari halaman login saat aplikasi dibuka)
-  const [currentUser, setCurrentUser] = useState(null);
+const VALID_PAGES = new Set([
+  'dashboard',
+  'form',
+  'ocr',
+  'upload',
+  'history',
+  'close-session',
+  'users',
+  'settings',
+]);
 
-  // 2. Navigasi Halaman Aktif ('dashboard' | 'form' | 'ocr' | 'upload' | 'history')
-  const [currentPage, setCurrentPage] = useState('dashboard');
+function MainApp() {
+  // 1. Autentikasi Pengguna (Pulihkan sesi dari localStorage saat refresh jika masih valid)
+  const [currentUser, setCurrentUser] = useState(() => {
+    try {
+      const saved = localStorage.getItem('esbe_current_user');
+      if (!saved) return null;
+      if (!USE_MOCK && !getStoredToken()) return null;
+      return JSON.parse(saved);
+    } catch {
+      return null;
+    }
+  });
+
+  // 2. Navigasi Halaman Aktif ('dashboard' | 'form' | 'ocr' | 'upload' | 'history' | ...)
+  const [currentPage, setCurrentPage] = useState(() => {
+    try {
+      const saved = localStorage.getItem('esbe_current_page');
+      return saved && VALID_PAGES.has(saved) ? saved : 'dashboard';
+    } catch {
+      return 'dashboard';
+    }
+  });
 
   // Simpan session pengguna ke localStorage
   useEffect(() => {
