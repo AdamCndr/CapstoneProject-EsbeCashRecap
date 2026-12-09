@@ -57,7 +57,7 @@ const config = {
     loginMaxAttempts: Number.isFinite(parsedRateMax) && parsedRateMax > 0 ? parsedRateMax : 10,
   },
   aiService: {
-    url: process.env.AI_SERVICE_URL || 'http://localhost:8000',
+    url: process.env.AI_SERVICE_URL || 'http://127.0.0.1:8000',
     timeoutMs: Number.isFinite(parsedAiTimeoutMs) && parsedAiTimeoutMs > 0 ? parsedAiTimeoutMs : 30000,
     apiKey: process.env.AI_SERVICE_API_KEY || '',
     maxRetries: 1,
