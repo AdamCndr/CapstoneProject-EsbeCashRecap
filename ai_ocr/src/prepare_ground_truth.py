@@ -1,4 +1,7 @@
+from pathlib import Path
 import pandas as pd
+
+BASE_DIR = Path(__file__).resolve().parent.parent
 
 def gabung_ground_truth(file_awal: str, file_akhir: str, output_csv: str = "ground_truth_qris_clean.csv"):
     # 1. Baca kedua file sesuai pemisah masing-masing
@@ -72,7 +75,7 @@ def gabung_ground_truth(file_awal: str, file_akhir: str, output_csv: str = "grou
 
     # 8. Lengkapi kolom hari dan kembalikan tanggal ke format string standar
     hari_indo = {0: "Senin", 1: "Selasa", 2: "Rabu", 3: "Kamis", 4: "Jumat", 5: "Sabtu", 6: "Minggu"}
-    df["hari"] = df["tanggal"].dt.dayofweek.map(hari_indo)
+    df["hari"] = df["tanggal"].dt.day_of_week.map(hari_indo)
     df["tanggal"] = df["tanggal"].dt.strftime("%Y-%m-%d")
 
     df.to_csv(output_csv, index=False)
@@ -82,7 +85,7 @@ def gabung_ground_truth(file_awal: str, file_akhir: str, output_csv: str = "grou
 
 if __name__ == "__main__":
     gabung_ground_truth(
-        file_awal="ai_ocr/data/raw_csv/dataset_pendapatan_esbe_non_tunai - template_dataset_pendapatan_esbe.csv",
-        file_akhir="ai_ocr/data/raw_csv/Data qris.csv",
-        output_csv="ai_ocr/data/output/ground_truth_qris_clean.csv"
+        file_awal=str(BASE_DIR / "data/raw_csv/dataset_pendapatan_esbe_non_tunai - template_dataset_pendapatan_esbe.csv"),
+        file_akhir=str(BASE_DIR / "data/raw_csv/Data qris.csv"),
+        output_csv=str(BASE_DIR / "data/output/ground_truth_qris_clean.csv"),
     )
