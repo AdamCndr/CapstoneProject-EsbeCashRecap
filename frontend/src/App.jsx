@@ -11,7 +11,6 @@ import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
 import TransactionFormPage from './pages/TransactionFormPage';
 import OcrConfirmationPage from './pages/OcrConfirmationPage';
-import UploadProofPage from './pages/UploadProofPage';
 import HistoryPage from './pages/HistoryPage';
 import UserManagementPage from './pages/UserManagementPage';
 import AccountSettingsPage from './pages/AccountSettingsPage';
@@ -753,7 +752,7 @@ function MainApp() {
                 />
               )}
 
-              {displayPage === 'form' && (
+              {displayPage === 'form' && !isOwner && (
                 <TransactionFormPage
                   currentShift={currentUser?.shift}
                   transactions={transactions}
@@ -763,7 +762,7 @@ function MainApp() {
                 />
               )}
 
-              {displayPage === 'ocr' && (
+              {displayPage === 'ocr' && !isOwner && (
                 <OcrConfirmationPage
                   initialCapture={incomingCapture}
                   onConfirmTransaction={async (data) => {
@@ -778,15 +777,6 @@ function MainApp() {
                 />
               )}
 
-              {displayPage === 'upload' && (
-                <UploadProofPage
-                  transactions={transactions}
-                  initialTransactionId={uploadInitialTrxId}
-                  onUpdateProof={handleUpdateProof}
-                  onNavigateToHistory={() => setCurrentPage('history')}
-                />
-              )}
-
               {displayPage === 'history' && (
                 <HistoryPage
                   transactions={transactions}
@@ -794,7 +784,7 @@ function MainApp() {
                   onDeleteTransaction={handleDeleteTransaction}
                   onApproveTransaction={handleApproveTransaction}
                   onResetMockData={USE_MOCK ? handleResetMockData : undefined}
-                  onNavigateToForm={() => setCurrentPage('form')}
+                  onNavigateToForm={isOwner ? undefined : () => setCurrentPage('form')}
                 />
               )}
 
@@ -806,7 +796,7 @@ function MainApp() {
                   onCloseSession={handleCloseSession}
                   onStartNewSession={handleStartNewSession}
                   onLogout={handleLogout}
-                  onNavigateToForm={() => setCurrentPage('form')}
+                  onNavigateToForm={isOwner ? undefined : () => setCurrentPage('form')}
                 />
               )}
 
@@ -821,6 +811,26 @@ function MainApp() {
                   currentUser={currentUser}
                   onUserUpdated={(updatedUser) => setCurrentUser(updatedUser)}
                 />
+              )}
+
+              {/* Proteksi bila owner mencoba mengakses halaman khusus karyawan via URL/state */}
+              {(displayPage === 'form' || displayPage === 'ocr') && isOwner && (
+                <div className={`${card} space-y-3 px-6 py-16 text-center`}>
+                  <div className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-[var(--cash-out-light)] text-[var(--cash-out)]">
+                    <span aria-hidden="true" className="text-lg font-bold">!</span>
+                  </div>
+                  <h2 className="text-lg font-semibold text-[var(--text-main)]">Akses Ditolak</h2>
+                  <p className="mx-auto max-w-md text-sm text-[var(--text-muted)]">
+                    Halaman ini hanya dapat diakses oleh Karyawan / Kasir.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setCurrentPage('dashboard')}
+                    className={`${btnPrimary} mx-auto`}
+                  >
+                    Kembali ke Dashboard
+                  </button>
+                </div>
               )}
 
               {/* Proteksi bila non-owner mencoba mengakses via URL/state */}

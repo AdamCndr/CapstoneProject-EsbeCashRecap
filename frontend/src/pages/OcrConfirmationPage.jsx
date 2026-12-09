@@ -119,7 +119,7 @@ const OCR_RESULT = {
   amount: 145000,
   time: '11:35',
   referenceId: 'NMID-992144812',
-  paymentMethod: 'qris',
+  paymentMethod: 'transfer',
   shift: 'pagi',
   notes: `Hasil ekstraksi OCR otomatis (Akurasi: ${OCR_ACCURACY}%)`
 };
@@ -681,7 +681,7 @@ const glassCard =
 function buildFormFromCapture(capture) {
   const ocr = capture?.ocr_result || {};
   const draft = ocr.draft || {};
-  const method = draft.payment_method || 'qris';
+  const method = draft.payment_method || 'transfer';
   const rawTime = draft.transaction_time || draft.trx_time || '';
   const rawDate = draft.transaction_date || draft.trx_date || todayISO();
   return {
@@ -1140,18 +1140,20 @@ export default function OcrConfirmationPage({
             )}
 
             <div>
-              <p id="ocr-method-label" className={label}>
-                Metode pembayaran
-              </p>
-              <SegmentedSwitch
-                value={formData.paymentMethod}
-                onChange={setDirect('paymentMethod')}
-                options={METHOD_OPTIONS}
-                ariaLabel="Metode pembayaran"
-                minH="min-h-12"
-                fullWidth
-                disabled={saved}
-              />
+              <label htmlFor="ocr-title" className={label}>
+                Nama pelanggan
+              </label>
+              <GlowField>
+                <input
+                  id="ocr-title"
+                  type="text"
+                  value={formData.title}
+                  onChange={set('title')}
+                  disabled={saved}
+                  placeholder="Contoh: Budi Santoso"
+                  className={`${field} max-sm:text-base`}
+                />
+              </GlowField>
             </div>
 
             <div>
@@ -1207,15 +1209,15 @@ export default function OcrConfirmationPage({
             </div>
 
             <div>
-              <label htmlFor="ocr-title" className={label}>
+              <label htmlFor="ocr-notes" className={label}>
                 Keterangan
               </label>
               <GlowField>
                 <input
-                  id="ocr-title"
+                  id="ocr-notes"
                   type="text"
-                  value={formData.title}
-                  onChange={set('title')}
+                  value={formData.notes}
+                  onChange={set('notes')}
                   disabled={saved}
                   className={`${field} max-sm:text-base`}
                 />

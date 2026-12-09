@@ -1,0 +1,201 @@
+{
+  "task_1_sumber_pembayaran": {
+    "meta": {
+      "train_samples": 238,
+      "test_samples": 60,
+      "num_classes": 11,
+      "rare_classes_grouped_to_lainnya": [
+        "BCA Digital",
+        "BCA Syariah",
+        "BTN",
+        "Bank Jateng",
+        "Bank Muamalat",
+        "LinkAja",
+        "OVO",
+        "SuperBank"
+      ],
+      "best_model": "LogisticRegression",
+      "classification_report": {
+        "BCA": {
+          "precision": 1.0,
+          "recall": 0.8571428571428571,
+          "f1-score": 0.9230769230769231,
+          "support": 7.0
+        },
+        "BNI": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 4.0
+        },
+        "BRI": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 13.0
+        },
+        "BSI": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 1.0
+        },
+        "Bank Jago": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 2.0
+        },
+        "DANA": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 4.0
+        },
+        "GoPay": {
+          "precision": 0.9,
+          "recall": 1.0,
+          "f1-score": 0.9473684210526315,
+          "support": 9.0
+        },
+        "Lainnya": {
+          "precision": 0.6666666666666666,
+          "recall": 1.0,
+          "f1-score": 0.8,
+          "support": 2.0
+        },
+        "Mandiri": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 10.0
+        },
+        "SeaBank": {
+          "precision": 1.0,
+          "recall": 0.75,
+          "f1-score": 0.8571428571428571,
+          "support": 4.0
+        },
+        "ShopeePay": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 4.0
+        },
+        "accuracy": 0.9666666666666667,
+        "macro avg": {
+          "precision": 0.9606060606060606,
+          "recall": 0.9642857142857143,
+          "f1-score": 0.9570534728429465,
+          "support": 60.0
+        },
+        "weighted avg": {
+          "precision": 0.9738888888888889,
+          "recall": 0.9666666666666667,
+          "f1-score": 0.9669404279930596,
+          "support": 60.0
+        }
+      }
+    },
+    "comparison": [
+      {
+        "model": "Baseline_Regex",
+        "cv_accuracy_mean": NaN,
+        "cv_accuracy_std": NaN,
+        "test_accuracy": 71.67,
+        "test_macro_f1": 61.4,
+        "test_weighted_f1": 75.21,
+        "train_time_s": 0.0,
+        "infer_ms_per_receipt": 0.123,
+        "cv_folds": NaN
+      },
+      {
+        "model": "LogisticRegression",
+        "cv_accuracy_mean": 97.9,
+        "cv_accuracy_std": 1.39,
+        "test_accuracy": 96.67,
+        "test_macro_f1": 95.71,
+        "test_weighted_f1": 96.69,
+        "train_time_s": 0.274,
+        "infer_ms_per_receipt": 0.407,
+        "cv_folds": 4.0
+      },
+      {
+        "model": "LinearSVC",
+        "cv_accuracy_mean": 97.9,
+        "cv_accuracy_std": 1.39,
+        "test_accuracy": 96.67,
+        "test_macro_f1": 95.71,
+        "test_weighted_f1": 96.69,
+        "train_time_s": 0.209,
+        "infer_ms_per_receipt": 0.401,
+        "cv_folds": 4.0
+      },
+      {
+        "model": "RandomForest",
+        "cv_accuracy_mean": 96.63,
+        "cv_accuracy_std": 2.08,
+        "test_accuracy": 95.0,
+        "test_macro_f1": 94.8,
+        "test_weighted_f1": 95.11,
+        "train_time_s": 0.767,
+        "infer_ms_per_receipt": 1.974,
+        "cv_folds": 4.0
+      },
+      {
+        "model": "MLP_NeuralNet",
+        "cv_accuracy_mean": 97.48,
+        "cv_accuracy_std": 0.84,
+        "test_accuracy": 96.67,
+        "test_macro_f1": 95.71,
+        "test_weighted_f1": 96.69,
+        "train_time_s": 15.85,
+        "infer_ms_per_receipt": 0.441,
+        "cv_folds": 4.0
+      }
+    ]
+  },
+  "task_2_nominal_ranker": {
+    "meta": {
+      "total_receipts_with_candidates": 298,
+      "train_candidates": 766,
+      "test_candidates": 227,
+      "test_receipts": 60,
+      "best_model": "LogisticRegression"
+    },
+    "comparison": [
+      {
+        "model": "Baseline_Regex",
+        "gkf5_oof_top1_acc": 98.99,
+        "test_top1_accuracy": 100.0,
+        "test_candidate_f1": NaN,
+        "train_time_s": 0.0,
+        "infer_ms_per_receipt": 0.096
+      },
+      {
+        "model": "LogisticRegression",
+        "gkf5_oof_top1_acc": 98.99,
+        "test_top1_accuracy": 100.0,
+        "test_candidate_f1": 100.0,
+        "train_time_s": 0.009,
+        "infer_ms_per_receipt": 0.018
+      },
+      {
+        "model": "RandomForest",
+        "gkf5_oof_top1_acc": 98.99,
+        "test_top1_accuracy": 100.0,
+        "test_candidate_f1": 100.0,
+        "train_time_s": 0.566,
+        "infer_ms_per_receipt": 2.437
+      },
+      {
+        "model": "MLP_NeuralNet",
+        "gkf5_oof_top1_acc": 98.99,
+        "test_top1_accuracy": 100.0,
+        "test_candidate_f1": 100.0,
+        "train_time_s": 0.348,
+        "infer_ms_per_receipt": 0.017
+      }
+    ]
+  }
+}

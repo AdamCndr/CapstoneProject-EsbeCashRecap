@@ -69,9 +69,8 @@ const BTN_BASE = `background-color 250ms ${CURVE_OUT}, color 250ms ${CURVE_OUT},
 
 const ALL_NAV = [
   { key: 'dashboard', label: 'Dashboard', Icon: LayoutDashboard, roles: ['Karyawan', 'Pemilik'] },
-  { key: 'form', label: 'Catat pendapatan', Icon: PenLine, roles: ['Karyawan', 'Pemilik'] },
-  { key: 'ocr', label: 'Konfirmasi OCR', Icon: ScanText, roles: ['Karyawan', 'Pemilik'] },
-  { key: 'upload', label: 'Unggah bukti', Icon: Paperclip, roles: ['Karyawan', 'Pemilik'] },
+  { key: 'form', label: 'Catat pendapatan', Icon: PenLine, roles: ['Karyawan'] },
+  { key: 'ocr', label: 'Konfirmasi OCR', Icon: ScanText, roles: ['Karyawan'] },
   { key: 'history', label: 'Riwayat', Icon: History, roles: ['Karyawan', 'Pemilik'] },
   { key: 'close-session', label: 'Tutup sesi', Icon: Lock, roles: ['Karyawan'] },
   { key: 'users', label: 'Manajemen akun', Icon: UserCog, roles: ['Pemilik'] }

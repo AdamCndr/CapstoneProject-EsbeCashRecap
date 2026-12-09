@@ -1,0 +1,6 @@
+model,cv_accuracy_mean,cv_accuracy_std,test_accuracy,test_macro_f1,test_weighted_f1,train_time_s,infer_ms_per_receipt,cv_folds
+Baseline_Regex,,,71.67,61.4,75.21,0.0,0.123,
+LogisticRegression,97.9,1.39,96.67,95.71,96.69,0.274,0.407,4.0
+LinearSVC,97.9,1.39,96.67,95.71,96.69,0.209,0.401,4.0
+RandomForest,96.63,2.08,95.0,94.8,95.11,0.767,1.974,4.0
+MLP_NeuralNet,97.48,0.84,96.67,95.71,96.69,15.85,0.441,4.0

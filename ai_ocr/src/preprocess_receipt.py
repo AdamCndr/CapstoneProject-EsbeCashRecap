@@ -1,11 +1,37 @@
+from pathlib import Path
 import cv2
 import numpy as np
-from pathlib import Path
+from PIL import Image, ImageOps
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
 
 class ReceiptPreprocessor:
     def __init__(self, target_width: int = 1000):
         # Lebar 1000px menjaga teks kecil tetap tajam sekaligus hemat RAM di server free tier
         self.target_width = target_width
+
+    @staticmethod
+    def load_image_bgr(image_path: str) -> np.ndarray:
+        """Membaca gambar sambil menghormati orientasi EXIF (foto HP miring/terbalik)."""
+        try:
+            with Image.open(image_path) as pil_img:
+                pil_img = ImageOps.exif_transpose(pil_img).convert("RGB")
+                return cv2.cvtColor(np.array(pil_img), cv2.COLOR_RGB2BGR)
+        except Exception:
+            img = cv2.imread(str(image_path))
+            if img is None:
+                raise FileNotFoundError(f"Gambar tidak ditemukan atau rusak: {image_path}")
+            return img
+
+    @staticmethod
+    def encode_image_bytes(image: np.ndarray, ext: str = ".jpg", jpeg_quality: int = 90) -> bytes:
+        """Meng-encode array gambar OpenCV langsung ke bytes di memori tanpa file sementara."""
+        params = [int(cv2.IMWRITE_JPEG_QUALITY), jpeg_quality] if ext.lower() in {".jpg", ".jpeg"} else []
+        ok, buf = cv2.imencode(ext, image, params)
+        if not ok:
+            raise ValueError(f"Gagal meng-encode gambar ke format {ext}")
+        return buf.tobytes()
 
     def resize_maintain_aspect(self, image: np.ndarray) -> np.ndarray:
         h, w = image.shape[:2]
@@ -32,20 +58,27 @@ class ReceiptPreprocessor:
     def process(self, image_path: str, mode: str = "ocr_clean") -> dict:
         """
         mode:
-          - 'llm_ready' : Gambar RGB yang sudah di-resize (cocok untuk Multimodal LLM / PaddleOCR)
-          - 'ocr_clean' : Grayscale + denoise + CLAHE (cocok untuk Tesseract / EasyOCR)
-          - 'binary'    : Hitam-putih tegas dengan adaptive threshold
+          - 'llm_ready'    : Gambar BGR yang sudah di-resize (cocok untuk Multimodal LLM / RapidOCR)
+          - 'ocr_adaptive' : Resize BGR; terapkan CLAHE ringan hanya jika kontras rendah/buram
+          - 'ocr_clean'    : Grayscale + denoise + CLAHE (cocok untuk foto struk bernoise / Tesseract)
+          - 'binary'       : Hitam-putih tegas dengan adaptive threshold
         """
-        img = cv2.imread(str(image_path))
-        if img is None:
-            raise FileNotFoundError(f"Gambar tidak ditemukan atau rusak: {image_path}")
-
+        img = self.load_image_bgr(str(image_path))
         resized = self.resize_maintain_aspect(img)
         gray = cv2.cvtColor(resized, cv2.COLOR_BGR2GRAY)
         blur_score = self.check_blur_score(gray)
+        contrast_std = float(gray.std())
 
         if mode == "llm_ready":
             processed = resized
+        elif mode == "ocr_adaptive":
+            if contrast_std < 45.0 or blur_score < 50.0:
+                lab = cv2.cvtColor(resized, cv2.COLOR_BGR2LAB)
+                l_ch, a_ch, b_ch = cv2.split(lab)
+                l_ch = self.enhance_contrast_clahe(l_ch)
+                processed = cv2.cvtColor(cv2.merge((l_ch, a_ch, b_ch)), cv2.COLOR_LAB2BGR)
+            else:
+                processed = resized
         elif mode == "ocr_clean":
             denoised = self.denoise(gray)
             processed = self.enhance_contrast_clahe(denoised)
@@ -56,14 +89,17 @@ class ReceiptPreprocessor:
                 enhanced, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 31, 15
             )
         else:
-            raise ValueError("Mode tidak dikenal. Pilih: 'llm_ready', 'ocr_clean', atau 'binary'.")
+            raise ValueError(
+                "Mode tidak dikenal. Pilih: 'llm_ready', 'ocr_adaptive', 'ocr_clean', atau 'binary'."
+            )
 
         return {
             "image": processed,
             "blur_score": round(blur_score, 2),
             "is_blurry": blur_score < 50.0,
-            "shape": processed.shape
+            "shape": processed.shape,
         }
+
 
 def batch_preprocess(input_folder: str, output_folder: str, mode: str = "ocr_clean"):
     in_dir = Path(input_folder)
@@ -83,9 +119,10 @@ def batch_preprocess(input_folder: str, output_folder: str, mode: str = "ocr_cle
         status = "BURAM (Perlu cek manual)" if result["is_blurry"] else "OK"
         print(f"- {file_path.name} -> Blur Score: {result['blur_score']} [{status}]")
 
+
 if __name__ == "__main__":
     batch_preprocess(
-        input_folder="ai_ocr/data/sampel_struk",
-        output_folder="ai_ocr/data/output/sampel_struk_clean",
-        mode="ocr_clean"
+        input_folder=str(BASE_DIR / "data/sampel_struk"),
+        output_folder=str(BASE_DIR / "data/output/sampel_struk_clean"),
+        mode="ocr_clean",
     )
