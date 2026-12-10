@@ -33,6 +33,48 @@ Untuk mengetes API Express dari komputer, kirim permintaan `POST /transactions/e
 
 Untuk backend yang dihosting, isi `AI_SERVICE_URL` dengan alamat HTTPS layanan OCR yang bisa dijangkau Express. Atur nilai `AI_SERVICE_API_KEY` yang sama pada kedua layanan. Express mengirim nilai itu di header `X-API-Key` dan FastAPI memeriksanya.
 
+## Deploy OCR ke Vercel dan hubungkan ke produksi
+
+OCR berjalan sebagai project Vercel terpisah dari frontend dan backend. Vercel menjalankan FastAPI sebagai Python Function, jadi jangan menjalankan `uvicorn` sebagai Start Command.
+
+### Siapkan project OCR
+
+Sebelum deploy, siapkan konfigurasi Python Vercel di folder `ai_ocr`:
+
+- Entrypoint FastAPI adalah `src.api:app`, misalnya melalui `pyproject.toml`:
+
+  ```toml
+  [tool.vercel]
+  entrypoint = "src.api:app"
+  ```
+
+- Vercel mengenali `requirements.txt` atau `pyproject.toml`, bukan `requirements-local.txt`. Buat manifest dependency khusus produksi yang hanya mencakup FastAPI, `python-multipart`, Pillow, dan `rapidocr-onnxruntime`. `requirements.txt` yang ada saat ini mencakup dependency benchmark/pelatihan, jadi jangan gunakan tanpa memisahkan dependency tersebut terlebih dahulu.
+
+### Deploy
+
+1. Di Vercel, buat project baru dari repository ini dan pilih **Root Directory** `ai_ocr`.
+2. Pastikan konfigurasi Python dan dependency produksi sudah terdeteksi, lalu deploy.
+3. Tambahkan `AI_SERVICE_API_KEY` pada **Settings → Environment Variables** project OCR. Gunakan secret acak yang kuat; jangan masukkan key ke Git atau frontend.
+4. Setelah deploy, uji `https://<domain-ocr>/health`. Respons yang diharapkan berisi `success: true` dan `data.status: "ok"`.
+
+### Hubungkan backend produksi
+
+Pada project backend Vercel, buka **Settings → Environment Variables**, lalu atur:
+
+```dotenv
+AI_SERVICE_URL=https://<domain-ocr>
+AI_SERVICE_API_KEY=<secret-yang-sama-dengan-project-ocr>
+AI_SERVICE_TIMEOUT_MS=30000
+```
+
+`AI_SERVICE_URL` adalah URL dasar tanpa `/extract`; backend akan menambahkan `/health` atau `/extract` sendiri. Pilih environment **Production** (dan **Preview** jika diperlukan), lalu redeploy backend. Frontend tetap memakai `VITE_API_URL` yang menunjuk ke backend; jangan arahkan browser langsung ke OCR atau menaruh API key di `VITE_*`.
+
+### Verifikasi
+
+1. Pastikan `GET https://<domain-ocr>/health` berhasil.
+2. Uji unggah bukti dari web production. Frontend memanggil `POST /transactions/extract` pada backend, lalu backend meneruskan gambar ke OCR.
+3. Jika gagal, periksa log di kedua project Vercel. Python Function memiliki batas ukuran bundel; dependency ONNX/RapidOCR dapat membuat bundel terlalu besar atau startup lambat. Jika deployment atau pemrosesan tidak memenuhi batas Vercel, deploy layanan FastAPI yang sama sebagai Web Service di Render atau host ASGI lain, lalu gunakan URL host tersebut sebagai `AI_SERVICE_URL`.
+
 ## Pelajari dari satu fungsi
 
 1. [`AiOcrService.js`](../backend/src/services/AiOcrService.js) membuat `FormData`, memasukkan gambar dengan nama `file`, lalu memanggil `/extract`.
