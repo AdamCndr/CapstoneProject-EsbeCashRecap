@@ -15,7 +15,8 @@ import {
   Sunset,
   Trash2,
   Wallet,
-  X
+  X,
+  XCircle
 } from 'lucide-react';
 import { useTimedMessage } from '../hooks/useTimedMessage';
 import { useTiltSurface } from '../hooks/useTiltSurface';
@@ -57,8 +58,7 @@ const emptyForm = () => ({
 
 const METHOD_OPTIONS = [
   { id: 'tunai', label: 'Tunai', Icon: methodIcon.tunai },
-  { id: 'qris', label: 'QRIS', Icon: methodIcon.qris },
-  { id: 'transfer', label: 'Transfer', Icon: methodIcon.transfer }
+  { id: 'nontunai', label: 'Non-Tunai', Icon: methodIcon.nontunai }
 ];
 
 const CATEGORY_OPTIONS = [
@@ -1004,7 +1004,9 @@ export default function TransactionFormPage({
     };
     reader.readAsDataURL(file);
 
-    extractTransactionProofRequest(file, { shift: form.shift })
+    setForm((prev) => ({ ...prev, paymentMethod: 'nontunai' }));
+
+    extractTransactionProofRequest(file, { shift: form.shift, paymentMethod: 'nontunai' })
       .then((response) => {
         if (requestId !== ocrRequestIdRef.current) return;
 
@@ -1014,8 +1016,6 @@ export default function TransactionFormPage({
         const proofId = result.proof?.proof_id ?? draft.payment_proof_id ?? null;
         const extractedAmount = draft.amount ?? extraction.amount ?? response?.amount;
         const extractedTime = draft.transaction_time ?? extraction.transaction_time;
-        const rawMethod = String(draft.payment_method ?? response?.payment_method ?? '').toLowerCase();
-        const paymentMethod = ['tunai', 'qris', 'transfer'].includes(rawMethod) ? rawMethod : null;
 
         if (!USE_MOCK && !proofId) {
           throw new Error('Bukti tidak berhasil disimpan oleh server. Silakan coba unggah ulang.');
@@ -1031,8 +1031,8 @@ export default function TransactionFormPage({
           date: draft.transaction_date || prev.date,
           time: extractedTime ? String(extractedTime).slice(0, 5) : prev.time,
           referenceId: draft.transaction_reference || extraction.transaction_id || prev.referenceId,
-          paymentMethod: paymentMethod || prev.paymentMethod,
-          notes: ocrData.message || prev.notes,
+          paymentMethod: 'nontunai',
+          notes: !result.manual_input_required ? '' : prev.notes,
         }));
         setErrors((prev) => ({
           ...prev,
@@ -1150,7 +1150,7 @@ export default function TransactionFormPage({
   const recap = useMemo(() => {
     const today = todayISO();
     const list = (transactions || []).filter((t) => t.shift === currentShift && t.date === today);
-    const byMethod = { tunai: 0, qris: 0 };
+    const byMethod = { tunai: 0, nontunai: 0 };
     let income = 0;
     let expense = 0;
     list.forEach((t) => {
@@ -1159,7 +1159,7 @@ export default function TransactionFormPage({
         expense += amt;
       } else {
         income += amt;
-        const key = (t.paymentMethod || 'tunai') === 'tunai' ? 'tunai' : 'qris';
+        const key = (t.paymentMethod || 'tunai') === 'tunai' ? 'tunai' : 'nontunai';
         byMethod[key] += amt;
       }
     });
@@ -1339,7 +1339,7 @@ export default function TransactionFormPage({
             {/* METODE PEMBAYARAN */}
             <div className="border-t border-[var(--border-default)] pt-4 sm:pt-5">
               <p className={label}>Metode pembayaran</p>
-              <fieldset className="grid grid-cols-3 gap-2 sm:gap-3">
+              <fieldset className="grid grid-cols-2 gap-2 sm:gap-3">
                 <legend className="sr-only">Metode pembayaran</legend>
                 {METHOD_OPTIONS.map((m) => {
                   const active = form.paymentMethod === m.id;
@@ -1608,7 +1608,9 @@ export default function TransactionFormPage({
                   {recap.latest.map((t, i) => {
                     const out = t.type === 'pengeluaran';
                     const Dir = out ? ArrowUpRight : ArrowDownLeft;
-                    const method = METHOD_OPTIONS.find((m) => m.id === t.paymentMethod);
+                    const method = METHOD_OPTIONS.find(
+                      (m) => m.id === ((t.paymentMethod || 'tunai') === 'tunai' ? 'tunai' : 'nontunai'),
+                    );
                     return (
                       <li key={t.id ?? `${t.date}-${t.time}-${i}`} className="flex items-center gap-3 py-2.5">
                         <span
@@ -1718,10 +1720,17 @@ export default function TransactionFormPage({
               />
             </div>
             <div className="flex items-center justify-between pt-1 text-xs">
-              <span className="group flex items-center gap-1.5 font-medium text-[var(--cash-in)]">
-                <CheckCircle2 className={`h-4 w-4 ${ICON_HOVER}`} aria-hidden="true" />
-                {ocrLoading ? 'Sedang membaca dengan OCR…' : paymentProofId ? 'Bukti dan hasil OCR siap' : 'Bukti siap diproses'}
-              </span>
+              {!ocrLoading && paymentProofId && ocrResult?.manual_input_required ? (
+                <span className="group flex items-center gap-1.5 font-medium text-[var(--cash-out)]">
+                  <XCircle className={`h-4 w-4 ${ICON_HOVER}`} aria-hidden="true" />
+                  AI OCR tidak dapat membaca bukti
+                </span>
+              ) : (
+                <span className="group flex items-center gap-1.5 font-medium text-[var(--cash-in)]">
+                  <CheckCircle2 className={`h-4 w-4 ${ICON_HOVER}`} aria-hidden="true" />
+                  {ocrLoading ? 'Sedang membaca dengan OCR…' : paymentProofId ? 'Bukti dan hasil OCR siap' : 'Bukti siap diproses'}
+                </span>
+              )}
               <button
                 type="button"
                 onClick={handleRemoveProof}
