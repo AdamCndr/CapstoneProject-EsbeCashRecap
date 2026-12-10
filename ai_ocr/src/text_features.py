@@ -2,7 +2,7 @@ import math
 import re
 from typing import Any, Dict, List
 
-from receipt_parser import clean_nominal
+from receipt_parser import clean_nominal, without_fee_amounts
 
 # Karakter noise yang sering muncul di status bar HP hasil OCR (ikon sinyal/baterai/huruf asing)
 _NON_ASCII_NOISE_RE = re.compile(r"[^\x20-\x7E·\n]")
@@ -54,7 +54,7 @@ def extract_nominal_candidates(raw_text: str) -> List[Dict[str, Any]]:
     if not isinstance(raw_text, str) or not raw_text.strip():
         return []
 
-    text = raw_text.replace("|", " | ")
+    text = without_fee_amounts(raw_text).replace("|", " | ")
     total_len = max(len(text), 1)
     raw_candidates: List[Dict[str, Any]] = []
 
