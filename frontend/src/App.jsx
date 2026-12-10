@@ -764,6 +764,7 @@ function MainApp() {
 
               {displayPage === 'ocr' && !isOwner && (
                 <OcrConfirmationPage
+                  key={incomingCapture?.id ?? 'new'}
                   initialCapture={incomingCapture}
                   onConfirmTransaction={async (data) => {
                     await handleSaveTransaction(data);
