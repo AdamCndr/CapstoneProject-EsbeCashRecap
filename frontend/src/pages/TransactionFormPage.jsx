@@ -1,3 +1,4 @@
+/* eslint-disable react-hooks/refs -- Interaction hooks intentionally attach refs and handlers to their DOM surfaces. */
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -23,6 +24,7 @@ import { useSmoothResize } from '../hooks/useSmoothResize';
 import { usePageReveal } from '../lib/motion';
 import DateField from '../components/ui/DateField';
 import PairPhonePanel from '../components/PairPhonePanel';
+import { extractTransactionProofRequest, USE_MOCK } from '../services/api';
 import {
   field,
   ico,
@@ -49,12 +51,14 @@ const emptyForm = () => ({
   date: todayISO(),
   time: nowHHMM(),
   notes: '',
+  referenceId: '',
   proofUrl: ''
 });
 
 const METHOD_OPTIONS = [
   { id: 'tunai', label: 'Tunai', Icon: methodIcon.tunai },
-  { id: 'qris', label: 'Non-Tunai', Icon: methodIcon.qris }
+  { id: 'qris', label: 'QRIS', Icon: methodIcon.qris },
+  { id: 'transfer', label: 'Transfer', Icon: methodIcon.transfer }
 ];
 
 const CATEGORY_OPTIONS = [
@@ -331,6 +335,8 @@ function usePresence(open, ms = 160) {
   const [mounted, setMounted] = useState(open);
   useEffect(() => {
     if (open) {
+      // Reopening must keep the portal mounted for its next exit animation.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setMounted(true);
       return undefined;
     }
@@ -367,11 +373,7 @@ function Popover({ open, anchorRef, onClose, width, matchWidth = false, role = '
   }, [anchorRef, matchWidth, width]);
 
   useLayoutEffect(() => {
-    if (!present) {
-      setPos(null);
-      return;
-    }
-    if (open) place();
+    if (present && open) place();
   }, [present, open, place]);
 
   useEffect(() => {
@@ -397,7 +399,7 @@ function Popover({ open, anchorRef, onClose, width, matchWidth = false, role = '
 
   if (!present || typeof document === 'undefined') return null;
 
-  const hiddenWidth = matchWidth ? Math.max(anchorRef.current?.offsetWidth || 0, width || 0) : width;
+  const hiddenWidth = width;
   return createPortal(
     <div
       ref={popRef}
@@ -430,7 +432,9 @@ function Modal({ open, onClose, title, hint, Icon, maxWidth = 'sm:max-w-lg', kee
   const panelRef = useRef(null);
   const titleId = useId();
   const closeRef = useRef(onClose);
-  closeRef.current = onClose;
+  useEffect(() => {
+    closeRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -931,12 +935,16 @@ export default function TransactionFormPage({
   }));
   const [proofPreview, setProofPreview] = useState('');
   const [proofFile, setProofFile] = useState(null);
+  const [paymentProofId, setPaymentProofId] = useState(null);
+  const [ocrResult, setOcrResult] = useState(null);
+  const [ocrLoading, setOcrLoading] = useState(false);
   const [proofError, setProofError] = useState('');
   const [proofOpen, setProofOpen] = useState(false);
   const [pairOpen, setPairOpen] = useState(false);
   const [errors, setErrors] = useState({});
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
+  const ocrRequestIdRef = useRef(0);
   const {
     message: feedback,
     showMessage: showFeedback,
@@ -982,20 +990,76 @@ export default function TransactionFormPage({
       return;
     }
 
+    const requestId = ++ocrRequestIdRef.current;
     setProofFile(file);
+    setPaymentProofId(null);
+    setOcrResult(null);
+    setOcrLoading(true);
+    setProofError('');
     const reader = new FileReader();
     reader.onloadend = () => {
       setProofPreview(reader.result);
       setForm((prev) => ({ ...prev, proofUrl: reader.result }));
-      setProofError('');
       clearFeedback();
     };
     reader.readAsDataURL(file);
+
+    extractTransactionProofRequest(file, { shift: form.shift })
+      .then((response) => {
+        if (requestId !== ocrRequestIdRef.current) return;
+
+        const result = response?.data || {};
+        const draft = result.draft || response || {};
+        const extraction = result.extraction || {};
+        const proofId = result.proof?.proof_id ?? draft.payment_proof_id ?? null;
+        const extractedAmount = draft.amount ?? extraction.amount ?? response?.amount;
+        const extractedTime = draft.transaction_time ?? extraction.transaction_time;
+        const rawMethod = String(draft.payment_method ?? response?.payment_method ?? '').toLowerCase();
+        const paymentMethod = ['tunai', 'qris', 'transfer'].includes(rawMethod) ? rawMethod : null;
+
+        if (!USE_MOCK && !proofId) {
+          throw new Error('Bukti tidak berhasil disimpan oleh server. Silakan coba unggah ulang.');
+        }
+
+        setPaymentProofId(proofId);
+        const ocrData = { ...result, message: response?.message };
+        setOcrResult(ocrData);
+        setForm((prev) => ({
+          ...prev,
+          title: draft.title || prev.title,
+          amount: extractedAmount == null ? prev.amount : String(extractedAmount),
+          date: draft.transaction_date || prev.date,
+          time: extractedTime ? String(extractedTime).slice(0, 5) : prev.time,
+          referenceId: draft.transaction_reference || extraction.transaction_id || prev.referenceId,
+          paymentMethod: paymentMethod || prev.paymentMethod,
+          notes: ocrData.message || prev.notes,
+        }));
+        setErrors((prev) => ({
+          ...prev,
+          ...(draft.title ? { title: false } : {}),
+          ...(extractedAmount != null ? { amount: false } : {}),
+        }));
+      })
+      .catch((err) => {
+        if (requestId !== ocrRequestIdRef.current) return;
+        setProofError(
+          err?.response?.data?.error?.message ||
+            err?.message ||
+            'Gagal membaca bukti dengan OCR. Periksa koneksi lalu coba unggah ulang.',
+        );
+      })
+      .finally(() => {
+        if (requestId === ocrRequestIdRef.current) setOcrLoading(false);
+      });
   };
 
   const handleRemoveProof = () => {
+    ocrRequestIdRef.current += 1;
     setProofPreview('');
     setProofFile(null);
+    setPaymentProofId(null);
+    setOcrResult(null);
+    setOcrLoading(false);
     setProofError('');
     setForm((prev) => ({ ...prev, proofUrl: '' }));
   };
@@ -1017,19 +1081,29 @@ export default function TransactionFormPage({
       showFeedback({ type: 'error', message: 'Lengkapi keterangan dan nominal transaksi dengan benar' });
       return;
     }
+    if (proofFile && !paymentProofId && !USE_MOCK) {
+      setProofError('Bukti belum berhasil diproses. Hapus lalu unggah ulang sebelum menyimpan.');
+      setProofOpen(true);
+      return;
+    }
 
     const newTrx = {
       title: form.title,
       type: form.type,
       category: form.category,
-      paymentMethod: form.type === 'pengeluaran' ? form.paymentMethod : 'tunai',
+      paymentMethod: form.paymentMethod,
       shift: form.shift,
       amount: Number(form.amount),
       date: form.date,
       time: form.time,
       notes: form.notes,
+      referenceId: form.referenceId,
       proofUrl: form.proofUrl,
       proofFile,
+      paymentProofId,
+      isManualInput: Boolean(ocrResult?.manual_input_required),
+      isDuplicate: Boolean(ocrResult?.duplicate_check?.is_duplicate),
+      duplicateMatches: ocrResult?.duplicate_check?.matches,
     };
 
     setSaving(true);
@@ -1042,6 +1116,8 @@ export default function TransactionFormPage({
       });
       setProofPreview('');
       setProofFile(null);
+      setPaymentProofId(null);
+      setOcrResult(null);
       setProofError('');
       setErrors({});
       setSaved(true);
@@ -1067,7 +1143,7 @@ export default function TransactionFormPage({
   // Kelengkapan kolom wajib (keterangan + nominal) — progress bar seperti metrik Dashboard
   const requiredDone = (form.title.trim() ? 1 : 0) + (Number(form.amount) > 0 ? 1 : 0);
   const requiredPct = (requiredDone / 2) * 100;
-  const needsProof = isExpense && form.paymentMethod !== 'tunai' && !proofPreview;
+  const needsProof = form.paymentMethod !== 'tunai' && !proofPreview;
 
   // Rekap shift berjalan (hari ini + shift aktif) dan transaksi terakhir.
   // Sengaja tidak mengulang info hero (nominal input, nama/jam shift, status nota).
@@ -1260,9 +1336,8 @@ export default function TransactionFormPage({
               />
             </div>
 
-            {/* METODE PEMBAYARAN (khusus pengeluaran; pemasukan selalu tunai) */}
-            {isExpense && (
-              <div className="border-t border-[var(--border-default)] pt-4 sm:pt-5">
+            {/* METODE PEMBAYARAN */}
+            <div className="border-t border-[var(--border-default)] pt-4 sm:pt-5">
               <p className={label}>Metode pembayaran</p>
               <fieldset className="grid grid-cols-3 gap-2 sm:gap-3">
                 <legend className="sr-only">Metode pembayaran</legend>
@@ -1311,8 +1386,7 @@ export default function TransactionFormPage({
                   );
                 })}
               </fieldset>
-              </div>
-            )}
+            </div>
 
             {/* DETAIL TRANSAKSI */}
             <div className="space-y-4 border-t border-[var(--border-default)] pt-4 sm:pt-5">
@@ -1646,7 +1720,7 @@ export default function TransactionFormPage({
             <div className="flex items-center justify-between pt-1 text-xs">
               <span className="group flex items-center gap-1.5 font-medium text-[var(--cash-in)]">
                 <CheckCircle2 className={`h-4 w-4 ${ICON_HOVER}`} aria-hidden="true" />
-                Bukti siap disimpan
+                {ocrLoading ? 'Sedang membaca dengan OCR…' : paymentProofId ? 'Bukti dan hasil OCR siap' : 'Bukti siap diproses'}
               </span>
               <button
                 type="button"
@@ -1657,6 +1731,11 @@ export default function TransactionFormPage({
                 Hapus
               </button>
             </div>
+            {!ocrLoading && paymentProofId && (
+              <p className="text-xs text-[var(--text-muted)]">
+                {ocrResult?.message || 'Data OCR sudah disalin ke formulir.'} Periksa data sebelum menyimpan.
+              </p>
+            )}
           </div>
         )}
         {proofError && (

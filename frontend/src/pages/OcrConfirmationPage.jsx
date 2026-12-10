@@ -1,19 +1,17 @@
+/* eslint-disable react-hooks/refs -- Interaction hooks intentionally attach refs and handlers to their DOM surfaces. */
 import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowRight,
-  Banknote,
   Check,
   CheckCircle2,
   ChevronDown,
   Clock,
   Hash,
   ImageOff,
-  Landmark,
   ListChecks,
   Lock,
   Pencil,
-  QrCode,
   RotateCcw,
   ScanText,
   ShieldAlert,
@@ -137,11 +135,6 @@ const MANUAL_RESULT = {
 const SHIFT_OPTIONS = [
   { value: 'pagi', label: 'Pagi', hint: shiftHours.pagi },
   { value: 'siang', label: 'Siang', hint: shiftHours.siang }
-];
-
-const METHOD_OPTIONS = [
-  { value: 'qris', label: 'Non-Tunai', icon: QrCode },
-  { value: 'tunai', label: 'Tunai', icon: Banknote }
 ];
 
 // Skala tipografi kartu sama dengan Dashboard
@@ -427,6 +420,8 @@ function usePresence(open, ms = 160) {
   const [mounted, setMounted] = useState(open);
   useEffect(() => {
     if (open) {
+      // Reopening must keep the portal mounted for its next exit animation.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setMounted(true);
       return undefined;
     }
@@ -463,11 +458,7 @@ function Popover({ open, anchorRef, onClose, width, matchWidth = false, role = '
   }, [anchorRef, matchWidth, width]);
 
   useLayoutEffect(() => {
-    if (!present) {
-      setPos(null);
-      return;
-    }
-    if (open) place();
+    if (present && open) place();
   }, [present, open, place]);
 
   useEffect(() => {
@@ -493,7 +484,7 @@ function Popover({ open, anchorRef, onClose, width, matchWidth = false, role = '
 
   if (!present || typeof document === 'undefined') return null;
 
-  const hiddenWidth = matchWidth ? Math.max(anchorRef.current?.offsetWidth || 0, width || 0) : width;
+  const hiddenWidth = width;
   return createPortal(
     <div
       ref={popRef}
@@ -717,14 +708,6 @@ export default function OcrConfirmationPage({
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
   const [imgState, setImgState] = useState('loading'); // 'loading' | 'ok' | 'error'
-
-  useEffect(() => {
-    if (!initialCapture) return;
-    setFormData(buildFormFromCapture(initialCapture));
-    setIsManualMode(Boolean(initialCapture?.ocr_result?.manual_input_required));
-    setImgState('loading');
-    setError('');
-  }, [initialCapture]);
 
   // Animasi masuk: dua frame agar keadaan tersembunyi sempat ter-paint sebelum transisi
   const [ready, setReady] = useState(prefersReducedMotion);
