@@ -1,5 +1,5 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "installCommand": "true",
+  "installCommand": "uv pip install --python .vercel/python/.venv/bin/python .",
   "buildCommand": "true"
 }
