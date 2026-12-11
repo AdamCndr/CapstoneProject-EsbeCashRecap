@@ -6,8 +6,12 @@ dependencies = [
     "fastapi>=0.115,<1",
     "python-multipart>=0.0.18,<1",
     "pillow>=11,<14",
+    "opencv-python-headless>=4.10,<5",
     "rapidocr-onnxruntime==1.4.4",
 ]
+
+[tool.uv]
+exclude-dependencies = ["opencv-python"]
 
 [tool.vercel]
 entrypoint = "src.api:app"
