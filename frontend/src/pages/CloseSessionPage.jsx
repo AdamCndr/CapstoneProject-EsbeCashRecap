@@ -5,6 +5,7 @@ import {
   ArrowUpRight,
   CheckCircle2,
   Clock,
+  Eye,
   Lock,
   LogOut,
   Play,
@@ -58,20 +59,20 @@ export function filterTransactionsForSession(transactions, activeSession, fallba
     );
   }
 
+  const sessionId = activeSession.id ? String(activeSession.id) : null;
   const sessionShift = String(activeSession.shift || '').toLowerCase();
   const sessionDate = activeSession.trx_date || todayISO();
-  const startedMs = activeSession.started_at ? new Date(activeSession.started_at).getTime() : NaN;
 
   return transactions.filter((t) => {
+    const trxSessionId = t.sessionId || t.session_id;
+    if (sessionId && trxSessionId) {
+      return String(trxSessionId) === sessionId;
+    }
+
     const trxShift = String(t.shift || '').toLowerCase();
     if (sessionShift && trxShift !== sessionShift) return false;
-    if (Number.isFinite(startedMs) && t.createdAt) {
-      const createdMs = new Date(t.createdAt).getTime();
-      if (Number.isFinite(createdMs)) {
-        return createdMs >= startedMs;
-      }
-    }
-    return t.date === sessionDate;
+
+    return String(t.date || '') >= sessionDate;
   });
 }
 
@@ -83,11 +84,23 @@ export default function CloseSessionPage({
   onStartNewSession,
   onLogout,
   onNavigateToForm,
+  onNavigateToHistory,
 }) {
   const { ready, settled } = usePageReveal();
   const reveal = makeReveal(ready, settled);
   const [searchQuery, setSearchQuery] = useState('');
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [previewProofUrl, setPreviewProofUrl] = useState('');
+  const [materaiStock, setMateraiStock] = useState('50');
+
+  const MATERAI_FULL_STOCK = 50;
+  const MATERAI_PRICE = 12000;
+  const hasMateraiInput = String(materaiStock).trim() !== '';
+  const remainingMaterai = hasMateraiInput
+    ? Math.max(0, Math.min(MATERAI_FULL_STOCK, Number(String(materaiStock).replace(/\D/g, '') || 0)))
+    : MATERAI_FULL_STOCK;
+  const soldMaterai = hasMateraiInput ? Math.max(0, MATERAI_FULL_STOCK - remainingMaterai) : 0;
+  const materaiCash = soldMaterai * MATERAI_PRICE;
   const [nextShift, setNextShift] = useState(() =>
     (activeSession?.shift || currentUser?.shift) === 'pagi' ? 'siang' : 'pagi',
   );
@@ -98,16 +111,22 @@ export default function CloseSessionPage({
   const isSessionOpen = Boolean(activeSession && !activeSession.ended_at);
 
   const sessionTransactions = useMemo(() => {
-    if (!isSessionOpen) return [];
     return filterTransactionsForSession(transactions, activeSession, currentUser?.shift);
-  }, [isSessionOpen, transactions, activeSession, currentUser?.shift]);
+  }, [transactions, activeSession, currentUser?.shift]);
 
   const filteredTransactions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return sessionTransactions;
-    return sessionTransactions.filter((t) =>
-      `${t.id} ${t.title} ${t.category} ${t.paymentMethod} ${t.notes || ''}`.toLowerCase().includes(q),
-    );
+    const list = !q
+      ? sessionTransactions
+      : sessionTransactions.filter((t) =>
+          `${t.id} ${t.title} ${t.category} ${t.paymentMethod} ${t.notes || ''}`.toLowerCase().includes(q),
+        );
+    return [...list].sort((a, b) => {
+      const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+      const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+      if (tb !== ta) return tb - ta;
+      return String(b.id || '').localeCompare(String(a.id || ''), undefined, { numeric: true });
+    });
   }, [sessionTransactions, searchQuery]);
 
   const stats = useMemo(() => {
@@ -160,14 +179,29 @@ export default function CloseSessionPage({
     }
   };
 
-  const handleCloseAndLogout = async () => {
+  const handleCloseAndGoHistory = async () => {
     if (submitting) return;
     setSubmitting(true);
     setFeedback({ type: '', message: '' });
     try {
-      await onCloseSession?.();
+      const recapSnapshot = {
+        id: `recap-${Date.now()}`,
+        date: activeSession?.trx_date || todayISO(),
+        shift: activeSession?.shift || currentUser?.shift || 'pagi',
+        closedAt: new Date().toISOString(),
+        closedBy: currentUser?.name || currentUser?.username || 'Karyawan',
+        totalIncome: stats.masuk,
+        totalExpense: stats.keluar,
+        netCash: stats.bersih,
+        transactionCount: stats.count,
+        materaiRemaining: remainingMaterai,
+        materaiSold: soldMaterai,
+        materaiCash,
+        transactions: sessionTransactions,
+      };
+      await onCloseSession?.(recapSnapshot);
       setConfirmOpen(false);
-      onLogout?.();
+      onNavigateToHistory?.();
     } catch (err) {
       setFeedback({
         type: 'error',
@@ -211,47 +245,31 @@ export default function CloseSessionPage({
             <div className="inline-flex items-center gap-2 rounded-full border border-[var(--glass-border)] bg-[var(--glass-subtle)] px-3 py-1 text-xs font-medium">
               <ShiftIcon className="h-3.5 w-3.5" aria-hidden="true" />
               <span>
-                {isSessionOpen
-                  ? `Sesi aktif · Shift ${effectiveShift === 'siang' ? 'Siang' : 'Pagi'} (${shiftHours[effectiveShift] || '06:00–14:00'} WIB)`
-                  : 'Tidak ada sesi aktif'}
+                {`Sesi aktif · Shift ${effectiveShift === 'siang' ? 'Siang' : 'Pagi'} (${shiftHours[effectiveShift] || '06:00–14:00'} WIB)`}
               </span>
             </div>
 
             <div>
               <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Tutup Sesi Shift</h1>
               <p className="mt-1 text-sm text-[color:var(--glass-text-soft)]">
-                {isSessionOpen
-                  ? `Rekap transaksi yang dicatat oleh ${currentUser?.name || currentUser?.username || 'Kasir'} sejak pukul ${formatStartTime(activeSession?.started_at)} WIB (${activeSession?.trx_date || todayISO()}).`
-                  : 'Sesi shift sebelumnya sudah ditutup. Mulai shift baru untuk melanjutkan pencatatan transaksi.'}
+                {`Rekap transaksi tunai & non-tunai yang dicatat oleh ${currentUser?.name || currentUser?.username || 'Kasir'} (${activeSession?.trx_date || todayISO()}).`}
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5 pt-1">
-              {isSessionOpen ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNextShift(effectiveShift === 'pagi' ? 'siang' : 'pagi');
-                    setConfirmOpen(true);
-                  }}
-                  className={heroBtn}
-                >
-                  <Lock {...ico} className="h-4 w-4 text-[var(--royal-600)]" />
-                  Tutup sesi shift
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleStartOnly}
-                  disabled={submitting}
-                  className={heroBtn}
-                >
-                  <Play {...ico} className="h-4 w-4 text-[var(--royal-600)]" />
-                  Mulai shift baru
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setNextShift(effectiveShift === 'pagi' ? 'siang' : 'pagi');
+                  setConfirmOpen(true);
+                }}
+                className={heroBtn}
+              >
+                <Lock {...ico} className="h-4 w-4 text-[var(--royal-600)]" />
+                Tutup sesi shift
+              </button>
 
-              {onNavigateToForm && isSessionOpen && (
+              {onNavigateToForm && (
                 <button
                   type="button"
                   onClick={onNavigateToForm}
@@ -316,33 +334,6 @@ export default function CloseSessionPage({
         </Notice>
       )}
 
-      {/* Jika sesi belum aktif, tampilkan panel pilih shift */}
-      {!isSessionOpen && (
-        <section style={reveal(1)} className={`${card} p-5 space-y-4`}>
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h2 className="text-base font-semibold text-[var(--text-main)]">Mulai Shift Baru</h2>
-              <p className="text-xs text-[var(--text-muted)]">
-                Pilih shift kerja berikutnya untuk memulai sesi pencatatan kas baru.
-              </p>
-            </div>
-            <div className="w-full sm:w-auto sm:min-w-[260px]">
-              <ShiftSwitch name="next-shift" value={nextShift} onChange={setNextShift} />
-            </div>
-          </div>
-          <div className="flex flex-wrap justify-end gap-2">
-            <button
-              type="button"
-              onClick={handleStartOnly}
-              disabled={submitting}
-              className={btnPrimary}
-            >
-              <Play {...ico} />
-              {submitting ? 'Memulai...' : `Mulai shift ${nextShift === 'pagi' ? 'Pagi' : 'Siang'}`}
-            </button>
-          </div>
-        </section>
-      )}
 
       {/* DAFTAR TRANSAKSI SELAMA SHIFT AKTIF */}
       <section style={reveal(2)} className={`${card} p-5 space-y-4`}>
@@ -351,11 +342,6 @@ export default function CloseSessionPage({
             <h2 className="text-base font-semibold text-[var(--text-main)]">
               Transaksi Selama Shift Aktif
             </h2>
-            <p className="text-xs text-[var(--text-muted)]">
-              {isSessionOpen
-                ? `${filteredTransactions.length} dari ${sessionTransactions.length} transaksi pada shift ${effectiveShift === 'siang' ? 'Siang' : 'Pagi'}`
-                : 'Belum ada sesi shift aktif'}
-            </p>
           </div>
 
           <TxSearch
@@ -369,30 +355,24 @@ export default function CloseSessionPage({
         {filteredTransactions.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-[var(--border-default)] bg-[var(--surface-muted)] py-12 text-center">
             <EmptyNote
-              title={
-                isSessionOpen
-                  ? 'Belum ada transaksi pada shift aktif ini'
-                  : 'Sesi shift telah ditutup'
-              }
-              hint={
-                isSessionOpen
-                  ? 'Setiap transaksi yang Anda catat selama sesi berlangsung akan muncul di sini.'
-                  : 'Mulai shift baru di atas atau keluar dari akun.'
-              }
+              title="Belum ada transaksi pada shift aktif ini"
+              hint="Setiap transaksi yang Anda catat selama sesi berlangsung akan muncul di sini."
             />
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-left text-sm">
+            <table className="w-full min-w-[900px] text-left text-sm">
               <thead>
                 <tr className="border-b border-[var(--border-default)] text-xs text-[var(--text-muted)]">
-                  <th className="py-2.5 font-medium">Waktu</th>
-                  <th className="py-2.5 font-medium">Keterangan</th>
-                  <th className="py-2.5 font-medium">Kategori</th>
-                  <th className="py-2.5 font-medium">Shift</th>
-                  <th className="py-2.5 font-medium">Metode</th>
-                  <th className="py-2.5 font-medium">Status</th>
-                  <th className="py-2.5 text-right font-medium">Nominal</th>
+                  <th className="py-2.5 pr-3 font-medium">Nama</th>
+                  <th className="py-2.5 pr-3 font-medium">Waktu</th>
+                  <th className="py-2.5 pr-3 font-medium">Kategori</th>
+                  <th className="py-2.5 pr-3 font-medium">Shift</th>
+                  <th className="py-2.5 pr-3 font-medium">Metode</th>
+                  <th className="py-2.5 pr-3 font-medium">Keterangan</th>
+                  <th className="py-2.5 pr-3 text-right font-medium">Nominal</th>
+                  <th className="py-2.5 px-3 text-center font-medium">Bukti</th>
+                  <th className="py-2.5 pl-2 font-medium">Status</th>
                 </tr>
               </thead>
               <tbody>
@@ -405,15 +385,12 @@ export default function CloseSessionPage({
                       key={trx.id}
                       className="border-b border-[var(--border-default)] last:border-b-0 hover:bg-[var(--surface-muted)]"
                     >
+                      <td className="py-3 pr-3 font-medium text-[var(--text-main)]">
+                        {isExp ? '-' : (trx.title || '-')}
+                      </td>
                       <td className="py-3 pr-3 whitespace-nowrap">
                         <div className="font-medium text-[var(--text-main)]">{trx.time || '-'} WIB</div>
                         <div className="text-xs text-[var(--text-muted)]">{trx.id}</div>
-                      </td>
-                      <td className="py-3 pr-3">
-                        <div className="font-medium text-[var(--text-main)]">{trx.title}</div>
-                        {trx.notes && (
-                          <div className="text-xs text-[var(--text-muted)] line-clamp-1">{trx.notes}</div>
-                        )}
                       </td>
                       <td className="py-3 pr-3 whitespace-nowrap">
                         <span className="rounded-lg bg-[var(--surface-muted)] px-2.5 py-1 text-xs text-[var(--text-muted)]">
@@ -429,7 +406,33 @@ export default function CloseSessionPage({
                           {methodLabel[String(trx.paymentMethod || '').toLowerCase()] || trx.paymentMethod}
                         </span>
                       </td>
-                      <td className="py-3 pr-3 whitespace-nowrap text-xs">
+                      <td className="py-3 pr-3 text-xs text-[var(--text-muted)]">
+                        {trx.notes || '-'}
+                      </td>
+                      <td
+                        className={`py-3 pr-3 text-right font-semibold whitespace-nowrap tabular-nums ${
+                          isExp ? 'text-[var(--cash-out)]' : 'text-[var(--text-main)]'
+                        }`}
+                      >
+                        {isExp ? '−' : '+'} {formatRupiah(trx.amount)}
+                      </td>
+                      <td className="py-3 px-3 text-center whitespace-nowrap">
+                        {String(trx.paymentMethod || 'tunai').toLowerCase() !== 'tunai' && trx.proofUrl ? (
+                          <button
+                            type="button"
+                            onClick={() => setPreviewProofUrl(trx.proofUrl)}
+                            className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--border-default)] bg-[var(--surface-card)] px-2.5 py-1 text-xs font-medium text-[var(--royal-600)] hover:bg-[var(--royal-50)]"
+                          >
+                            <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                            Lihat
+                          </button>
+                        ) : String(trx.paymentMethod || 'tunai').toLowerCase() !== 'tunai' && (trx.hasProof || trx.paymentProofId) ? (
+                          <span className="text-xs font-medium text-[var(--cash-in)]">Terlampir</span>
+                        ) : (
+                          <span className="text-xs text-[var(--text-muted)]">Tanpa nota</span>
+                        )}
+                      </td>
+                      <td className="py-3 pl-2 whitespace-nowrap text-xs">
                         {needsReview ? (
                           <span className="inline-flex items-center gap-1 rounded-full bg-[var(--amber-50)] px-2 py-0.5 font-medium text-[var(--amber-700)]">
                             <AlertTriangle className="h-3 w-3" aria-hidden="true" />
@@ -441,13 +444,6 @@ export default function CloseSessionPage({
                             Terkonfirmasi
                           </span>
                         )}
-                      </td>
-                      <td
-                        className={`py-3 text-right font-semibold whitespace-nowrap tabular-nums ${
-                          isExp ? 'text-[var(--cash-out)]' : 'text-[var(--text-main)]'
-                        }`}
-                      >
-                        {isExp ? '−' : '+'} {formatRupiah(trx.amount)}
                       </td>
                     </tr>
                   );
@@ -466,15 +462,20 @@ export default function CloseSessionPage({
           aria-modal="true"
           aria-labelledby="close-session-modal-title"
         >
-          <div className={`${card} w-full max-w-md space-y-4 p-5 sm:p-6`}>
+          <div className={`${card} w-full max-w-lg max-h-[90vh] overflow-y-auto space-y-4 p-5 sm:p-6`}>
             <div className="flex items-start justify-between gap-3">
-              <div>
-                <h2 id="close-session-modal-title" className="text-lg font-semibold text-[var(--text-main)]">
-                  Konfirmasi Tutup Sesi
-                </h2>
-                <p className="mt-1 text-xs text-[var(--text-muted)]">
-                  Setelah ditutup, kamera HP yang terhubung akan diputus dan transaksi berikutnya akan masuk ke sesi shift baru.
-                </p>
+              <div className="flex items-start gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--royal-50)] text-[var(--royal-600)]">
+                  <Lock className="h-5 w-5" aria-hidden="true" />
+                </span>
+                <div>
+                  <h2 id="close-session-modal-title" className="text-lg font-semibold text-[var(--text-main)]">
+                    Konfirmasi Tutup Sesi
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                    Periksa ringkasan transaksi dan stok materai sebelum menutup sesi.
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
@@ -486,41 +487,138 @@ export default function CloseSessionPage({
               </button>
             </div>
 
-            <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--surface-muted)] p-3.5 text-xs space-y-1.5">
-              <div className="flex justify-between">
-                <span className="text-[var(--text-muted)]">Shift aktif</span>
-                <span className="font-semibold capitalize text-[var(--text-main)]">{effectiveShift}</span>
+            {/* Info Shift & Operator */}
+            <div className="grid grid-cols-2 gap-2.5 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-muted)] p-3 text-xs">
+              <div>
+                <span className="block text-[var(--text-muted)]">Shift</span>
+                <span className="mt-0.5 block font-semibold capitalize text-[var(--text-main)]">
+                  Shift {effectiveShift === 'siang' ? 'Siang' : 'Pagi'}
+                </span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-[var(--text-muted)]">Jumlah transaksi</span>
-                <span className="font-semibold text-[var(--text-main)]">{stats.count} transaksi</span>
+              <div>
+                <span className="block text-[var(--text-muted)]">Nama Operator</span>
+                <span className="mt-0.5 block truncate font-semibold text-[var(--text-main)]">
+                  {currentUser?.name || currentUser?.full_name || currentUser?.username || 'Karyawan'}
+                </span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-[var(--text-muted)]">Total pemasukan</span>
-                <span className="font-semibold text-[var(--cash-in)]">{formatRupiah(stats.masuk)}</span>
+            </div>
+
+            {/* Ringkasan Pemasukan, Pengeluaran, Kas Bersih */}
+            <div className="grid grid-cols-3 gap-2.5 text-xs">
+              <div className="rounded-xl border border-[var(--border-default)] bg-[var(--cash-in-light)] p-2.5">
+                <span className="block text-[11px] text-[var(--cash-in)]">Total Pemasukan</span>
+                <span className="mt-1 block font-bold tabular-nums text-[var(--text-main)]">{formatRupiah(stats.masuk)}</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-[var(--text-muted)]">Total pengeluaran</span>
-                <span className="font-semibold text-[var(--cash-out)]">{formatRupiah(stats.keluar)}</span>
+              <div className="rounded-xl border border-[var(--border-default)] bg-[var(--cash-out-light)] p-2.5">
+                <span className="block text-[11px] text-[var(--cash-out)]">Total Pengeluaran</span>
+                <span className="mt-1 block font-bold tabular-nums text-[var(--text-main)]">{formatRupiah(stats.keluar)}</span>
               </div>
-              <div className="flex justify-between border-t border-[var(--border-default)] pt-1.5">
-                <span className="font-medium text-[var(--text-main)]">Kas bersih sesi</span>
-                <span className="font-bold text-[var(--text-main)]">{formatRupiah(stats.bersih)}</span>
+              <div className="rounded-xl border border-[var(--border-default)] bg-[var(--royal-50)] p-2.5">
+                <span className="block text-[11px] text-[var(--royal-700)]">Kas Bersih</span>
+                <span className="mt-1 block font-bold tabular-nums text-[var(--text-main)]">{formatRupiah(stats.bersih)}</span>
+              </div>
+            </div>
+
+            {/* Daftar Semua Transaksi Hari Ini */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-[var(--text-main)]">Semua Transaksi Sesi Ini</span>
+                <span className="text-[var(--text-muted)]">{stats.count} transaksi</span>
+              </div>
+              <div className="max-h-36 overflow-y-auto rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] divide-y divide-[var(--border-default)] text-xs">
+                {sessionTransactions.length === 0 ? (
+                  <p className="py-4 text-center text-[var(--text-muted)]">Belum ada transaksi.</p>
+                ) : (
+                  sessionTransactions.map((trx) => {
+                    const isExp = trx.type === 'pengeluaran';
+                    return (
+                      <div key={trx.id} className="flex items-center justify-between gap-2 px-3 py-2">
+                        <div className="min-w-0">
+                          <p className="truncate font-medium text-[var(--text-main)]">
+                            {isExp ? (trx.notes || 'Pengeluaran') : (trx.title || trx.category || '-')}
+                          </p>
+                          <p className="text-[11px] text-[var(--text-muted)]">
+                            {trx.time || '-'} · {methodLabel[String(trx.paymentMethod || 'tunai').toLowerCase()] || 'Tunai'}
+                          </p>
+                        </div>
+                        <span className={`shrink-0 font-semibold tabular-nums ${isExp ? 'text-[var(--cash-out)]' : 'text-[var(--cash-in)]'}`}>
+                          {isExp ? '−' : '+'} {formatRupiah(trx.amount)}
+                        </span>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            {/* Stok Materai */}
+            <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--surface-muted)] p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <label htmlFor="materai-stock-input" className="block text-xs font-semibold text-[var(--text-main)]">
+                    Stok Materai Tersisa (pcs)
+                  </label>
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    Stok utuh {MATERAI_FULL_STOCK} pcs · Harga {formatRupiah(MATERAI_PRICE)}/pcs
+                  </p>
+                </div>
+                <input
+                  id="materai-stock-input"
+                  type="number"
+                  min="0"
+                  max={MATERAI_FULL_STOCK}
+                  inputMode="numeric"
+                  value={materaiStock}
+                  onChange={(e) => setMateraiStock(e.target.value)}
+                  className="h-10 w-24 rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] px-3 text-right text-sm font-semibold tabular-nums text-[var(--text-main)] outline-none focus:border-[color:var(--royal-500)]"
+                />
+              </div>
+              <div className="flex items-center justify-between border-t border-[var(--border-default)] pt-2 text-xs">
+                <span className="text-[var(--text-muted)]">
+                  Terjual <b className="text-[var(--text-main)]">{soldMaterai} pcs</b> × {formatRupiah(MATERAI_PRICE)}
+                </span>
+                <span className="text-sm font-bold tabular-nums text-[var(--royal-700)]">
+                  Uang Materai: {formatRupiah(materaiCash)}
+                </span>
               </div>
             </div>
 
             <div className="flex flex-col gap-2 pt-1">
               <button
                 type="button"
-                onClick={handleCloseAndLogout}
+                onClick={handleCloseAndGoHistory}
                 disabled={submitting}
-                className={`${btnSecondary} w-full justify-center border-[var(--cash-out)] text-[var(--cash-out)] hover:bg-[var(--cash-out-light)]`}
+                className={`${btnPrimary} w-full justify-center`}
               >
-                <LogOut {...ico} />
-                Tutup sesi & keluar
+                <Lock {...ico} />
+                {submitting ? 'Menutup sesi...' : 'Tutup sesi & lihat riwayat'}
               </button>
             </div>
           </div>
+        </div>
+      )}
+      {previewProofUrl && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Pratinjau bukti transaksi"
+          onClick={() => setPreviewProofUrl('')}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+        >
+          <button
+            type="button"
+            onClick={() => setPreviewProofUrl('')}
+            aria-label="Tutup pratinjau"
+            className="absolute top-4 right-4 flex h-10 w-10 cursor-pointer items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
+          >
+            <X className="h-5 w-5" aria-hidden="true" />
+          </button>
+          <img
+            src={previewProofUrl}
+            alt="Bukti transaksi"
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[88vh] max-w-[92vw] rounded-2xl bg-[var(--surface-card)] object-contain shadow-2xl"
+          />
         </div>
       )}
     </div>

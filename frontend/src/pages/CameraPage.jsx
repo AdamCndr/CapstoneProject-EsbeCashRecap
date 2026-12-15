@@ -396,7 +396,7 @@ export default function CameraPage({ previewMode = false }) {
       const handled = handleApiError(err);
       setUploadState('error');
       if (handled && err?.code === 'PC_NOT_ACTIVE') {
-        setUploadError('PC karyawan tidak aktif. Pastikan halaman Catat Pendapatan terbuka di PC.');
+        setUploadError('PC karyawan tidak aktif. Pastikan halaman Catat Pendapatan Tunai terbuka di PC.');
       } else if (handled && err?.code === 'CAMERA_SESSION_ENDED') {
         setUploadError('Shift berakhir atau HP diputus. Scan QR baru.');
       } else {
@@ -508,7 +508,7 @@ export default function CameraPage({ previewMode = false }) {
                   <div>
                     <p className="font-semibold">PC karyawan tidak aktif</p>
                     <p className="mt-0.5 text-xs opacity-90">
-                      Pastikan komputer kasir masih menyala dan membuka halaman Catat Pendapatan.
+                      Pastikan komputer kasir masih menyala dan membuka halaman Catat Pendapatan Tunai.
                     </p>
                   </div>
                 </div>

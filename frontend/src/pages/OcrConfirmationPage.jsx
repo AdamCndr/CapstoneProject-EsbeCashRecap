@@ -1,31 +1,40 @@
 /* eslint-disable react-hooks/refs -- Interaction hooks intentionally attach refs and handlers to their DOM surfaces. */
-import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useId, useLayoutEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowRight,
+  Camera,
   Check,
   CheckCircle2,
   ChevronDown,
   Clock,
+  Eye,
   Hash,
   ImageOff,
   ListChecks,
   Lock,
   Pencil,
+  Plus,
+  QrCode,
   RotateCcw,
   ScanText,
   ShieldAlert,
   ShieldCheck,
+  Trash2,
   Wallet,
   X
 } from 'lucide-react';
+import PairPhonePanel from '../components/PairPhonePanel';
 import { formatRupiah } from '../data/mockData';
 import { useTiltSurface } from '../hooks/useTiltSurface';
 import { useMouseGlow } from '../hooks/useMouseGlow';
 import { useSmoothResize } from '../hooks/useSmoothResize';
+import { extractBackendErrorMessage, extractTransactionProofRequest, USE_MOCK } from '../services/api';
 import {
   field,
   hint,
+  ico,
+  iconBtn,
   label,
   Notice,
   shiftHours,
@@ -106,31 +115,15 @@ function GlowField({ radius = '0.75rem', className = '', press = false, children
   );
 }
 
-// Bukti contoh hasil upload yang baru dipindai OCR (mock)
-const SAMPLE_PROOF =
-  'https://images.unsplash.com/photo-1607344645866-009c320c5ab8?w=600&auto=format&fit=crop&q=80';
+const DEFAULT_CATEGORY_OPTIONS = [
+  'Fotocopy ( print hitam putih)',
+  'Print Warna',
+  'jilid',
+  'ATK',
+  'Materai',
+];
 
-const OCR_ACCURACY = 96;
-
-const OCR_RESULT = {
-  title: 'Pembayaran QRIS Merchant Esbe',
-  amount: 145000,
-  time: '11:35',
-  referenceId: 'NMID-992144812',
-  paymentMethod: 'transfer',
-  shift: 'pagi',
-  notes: `Hasil ekstraksi OCR otomatis (Akurasi: ${OCR_ACCURACY}%)`
-};
-
-// Bukti buram: kosongkan field hasil baca, karyawan mengisi sendiri
-const MANUAL_RESULT = {
-  ...OCR_RESULT,
-  title: 'Pembayaran non-tunai',
-  amount: '',
-  time: '',
-  referenceId: '',
-  notes: 'Diisi manual, bukti tidak terbaca'
-};
+const PROOF_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
 const SHIFT_OPTIONS = [
   { value: 'pagi', label: 'Pagi', hint: shiftHours.pagi },
@@ -345,7 +338,7 @@ const STAR_PATH =
 const EASE = 'ease-[cubic-bezier(0.22,1,0.36,1)]';
 
 // Tombol simpan dengan efek bintang (sama dengan halaman Transaksi); terkunci sampai nominal valid.
-function SparkleSaveButton({ saved, saving = false, locked, label }) {
+function SparkleSaveButton({ saved, saving = false, locked, label, lockHint = 'Isi nominal dulu' }) {
   const isLocked = (locked || saving) && !saved;
   return (
     <button
@@ -353,7 +346,7 @@ function SparkleSaveButton({ saved, saving = false, locked, label }) {
       disabled={isLocked || saved}
       data-locked={isLocked}
       data-saved={saved}
-      title={locked ? 'Isi nominal dulu' : undefined}
+      title={locked ? lockHint : undefined}
       className="group sparkle-btn flex-1"
     >
       <span className="grid place-items-center">
@@ -389,6 +382,7 @@ function SparkleSaveButton({ saved, saving = false, locked, label }) {
 const ICON_HOVER = 'transition-transform duration-200 group-hover:scale-110 group-hover:-rotate-6 motion-reduce:transition-none';
 const focusRing =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--royal-500)]';
+const heroControl = `group relative flex min-h-12 sm:min-h-14 max-sm:w-full cursor-pointer items-center gap-3 rounded-2xl bg-[var(--surface-app)] px-3.5 sm:px-4 py-1.5 text-sm sm:text-base font-semibold text-[var(--text-main)] shadow-[var(--shadow-inset-hero)] outline-none transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[var(--shadow-inset-hero-hover)] active:translate-y-0 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[color:var(--ring-on-dark)] motion-reduce:transition-none`;
 const nowHHMM = () =>
   new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
@@ -403,6 +397,20 @@ const POP_CSS = `
 .tick{display:inline-block;animation:tick 240ms cubic-bezier(.22,1,.36,1) both}
 @keyframes tick{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.pop,.pop[data-state=closed],.tick{animation:none}}
+`;
+
+// ── Modal (portal): dipakai "Bukti transaksi" & "Pairing kamera" ───────────────
+// Di mobile tampil sebagai bottom sheet, di layar lebar sebagai dialog di tengah.
+const MODAL_CSS = `
+.modal-backdrop{animation:modal-fade-in 200ms ease both}
+.modal-backdrop[data-state=closed]{animation:modal-fade-out 170ms ease-in both;pointer-events:none}
+.modal-panel{animation:modal-in 300ms cubic-bezier(.22,1,.36,1) both}
+.modal-backdrop[data-state=closed] .modal-panel{animation:modal-out 170ms ease-in both}
+@keyframes modal-fade-in{from{opacity:0}to{opacity:1}}
+@keyframes modal-fade-out{from{opacity:1}to{opacity:0}}
+@keyframes modal-in{from{opacity:0;transform:translateY(18px) scale(.97)}to{opacity:1;transform:none}}
+@keyframes modal-out{from{opacity:1;transform:none}to{opacity:0;transform:translateY(12px) scale(.98)}}
+@media (prefers-reduced-motion:reduce){.modal-backdrop,.modal-backdrop[data-state=closed],.modal-panel,.modal-backdrop[data-state=closed] .modal-panel{animation:none}}
 `;
 
 const POP_GAP = 6;
@@ -429,6 +437,119 @@ function usePresence(open, ms = 160) {
     return () => clearTimeout(t);
   }, [open, ms]);
   return open || mounted;
+}
+
+const FOCUSABLE =
+  'a[href],button:not([disabled]),input:not([disabled]),textarea:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])';
+
+// Dialog modal: backdrop blur, Esc / klik di luar untuk menutup, kunci scroll halaman,
+// fokus dipindah ke dialog lalu dikembalikan ke tombol pemicu saat ditutup.
+// keepMounted: isi tetap hidup (hanya disembunyikan) saat ditutup, dipakai supaya state
+// panel di dalamnya (mis. sesi pairing) tidak hilang ketika modal ditutup.
+function Modal({ open, onClose, title, hint, Icon, maxWidth = 'sm:max-w-lg', keepMounted = false, footer, children }) {
+  const present = usePresence(open, 180);
+  const panelRef = useRef(null);
+  const titleId = useId();
+  const closeRef = useRef(onClose);
+  useEffect(() => {
+    closeRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const opener = document.activeElement;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const raf = requestAnimationFrame(() => panelRef.current?.focus({ preventScroll: true }));
+
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeRef.current();
+        return;
+      }
+      if (e.key !== 'Tab' || !panelRef.current) return;
+      const nodes = [...panelRef.current.querySelectorAll(FOCUSABLE)].filter(
+        (el) => el.offsetParent !== null || el === document.activeElement
+      );
+      if (!nodes.length) {
+        e.preventDefault();
+        return;
+      }
+      const first = nodes[0];
+      const last = nodes[nodes.length - 1];
+      const cur = document.activeElement;
+      if (e.shiftKey && (cur === first || cur === panelRef.current)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && cur === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+
+    return () => {
+      cancelAnimationFrame(raf);
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = prevOverflow;
+      if (opener && typeof opener.focus === 'function') opener.focus({ preventScroll: true });
+    };
+  }, [open]);
+
+  if (typeof document === 'undefined') return null;
+  if (!present && !keepMounted) return null;
+
+  return createPortal(
+    <div
+      data-state={open ? 'open' : 'closed'}
+      className="modal-backdrop fixed inset-0 z-[90] flex items-end justify-center bg-[rgba(15,23,42,0.55)] backdrop-blur-sm sm:items-center sm:p-4"
+      style={!present ? { display: 'none' } : undefined}
+      onPointerDown={(e) => {
+        if (e.target === e.currentTarget) closeRef.current();
+      }}
+    >
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className={`modal-panel flex max-h-[92dvh] w-full ${maxWidth} flex-col overflow-hidden rounded-t-3xl border border-[var(--border-default)] bg-[var(--surface-card)] shadow-[0_30px_80px_-20px_rgba(15,23,42,0.5)] outline-none sm:rounded-3xl`}
+      >
+        <div className="flex items-start gap-3 border-b border-[var(--border-default)] px-4 py-3.5 sm:px-5 sm:py-4">
+          {Icon && (
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--royal-50)] text-[var(--royal-600)]">
+              <Icon className="h-5 w-5" aria-hidden="true" />
+            </span>
+          )}
+          <div className="min-w-0 flex-1">
+            <h2 id={titleId} className="text-base sm:text-lg leading-snug font-semibold text-[var(--text-main)]">
+              {title}
+            </h2>
+            {hint && <p className="mt-0.5 text-xs sm:text-sm leading-snug text-[var(--text-muted)]">{hint}</p>}
+          </div>
+          <button
+            type="button"
+            onClick={() => closeRef.current()}
+            className={`group ${iconBtn}`}
+            aria-label="Tutup"
+          >
+            <X {...ico} className={`${ico?.className ?? 'h-4 w-4'} ${ICON_HOVER}`} />
+          </button>
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5">{children}</div>
+
+        {footer && (
+          <div className="border-t border-[var(--border-default)] px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5">
+            {footer}
+          </div>
+        )}
+      </div>
+    </div>,
+    document.body
+  );
 }
 
 function Popover({ open, anchorRef, onClose, width, matchWidth = false, role = 'dialog', id, ariaLabel, className = '', children }) {
@@ -669,45 +790,189 @@ function TimeField({ id, value, onChange, disabled = false }) {
 const glassCard =
   'rounded-2xl bg-[var(--glass-subtle)] border border-[var(--glass-border)] backdrop-blur-xl shadow-[var(--shadow-glass-card)]';
 
-function buildFormFromCapture(capture) {
-  const ocr = capture?.ocr_result || {};
-  const draft = ocr.draft || {};
-  const method = draft.payment_method || 'transfer';
+function buildFormFromProof(proof) {
+  const draft = proof?.draft || {};
+  const extraction = proof?.extraction || {};
   const rawTime = draft.transaction_time || draft.trx_time || '';
   const rawDate = draft.transaction_date || draft.trx_date || todayISO();
+  const rawTitle = String(draft.title || '').trim();
+  const isGenericTitle = ['pembayaran non-tunai', 'pembayaran transfer bank', 'pembayaran qris'].includes(
+    rawTitle.toLowerCase(),
+  );
   return {
-    title:
-      draft.title ||
-      (method === 'transfer' ? 'Pembayaran Transfer Bank' : 'Pembayaran QRIS'),
-    amount: draft.amount ?? '',
+    title: isGenericTitle ? '' : rawTitle,
+    amount: draft.amount ?? extraction.amount ?? '',
     time: rawTime ? String(rawTime).slice(0, 5) : '',
-    referenceId: draft.transaction_reference || draft.reference_id || '',
-    paymentMethod: method,
-    shift: draft.shift || 'pagi',
+    referenceId: String(draft.transaction_reference || draft.reference_id || extraction.transaction_id || ''),
     date: rawDate ? String(rawDate).slice(0, 10) : todayISO(),
-    notes:
-      draft.notes ||
-      (ocr.manual_input_required
-        ? 'Foto diterima dari HP, silakan lengkapi manual'
-        : 'Hasil ekstraksi OCR otomatis dari foto HP'),
+    notes: '',
   };
+}
+
+function getPaymentProofId(proof) {
+  return proof?.draft?.payment_proof_id ?? proof?.proof?.proof_id ?? proof?.payment_proof_id ?? null;
+}
+
+function readProofPreview(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('Foto bukti tidak dapat dibaca.'));
+    reader.readAsDataURL(file);
+  });
 }
 
 export default function OcrConfirmationPage({
   initialCapture = null,
+  transactions = [],
+  currentShift = 'pagi',
+  isShiftActive = false,
   onConfirmTransaction,
+  onUpdateTransaction,
+  onDeleteTransaction,
   onCancel,
 }) {
-  const [formData, setFormData] = useState(() =>
-    initialCapture ? buildFormFromCapture(initialCapture) : { ...OCR_RESULT, date: todayISO() },
-  );
-  const [isManualMode, setIsManualMode] = useState(() =>
-    Boolean(initialCapture?.ocr_result?.manual_input_required),
+  const [formData, setFormData] = useState(() => buildFormFromProof(initialCapture?.ocr_result));
+  const [proofData, setProofData] = useState(() =>
+    initialCapture
+      ? { ...initialCapture.ocr_result, payment_proof_id: initialCapture.payment_proof_id }
+      : null,
   );
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
   const [imgState, setImgState] = useState('loading'); // 'loading' | 'ok' | 'error'
+  const [zoomOpen, setZoomOpen] = useState(false);
+  const [historyProofUrl, setHistoryProofUrl] = useState('');
+  const [extraCategories, setExtraCategories] = useState([]);
+  const [editingId, setEditingId] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const handleStartEdit = (t) => {
+    const parts = String(t.category || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const primaryCat = parts[0] || DEFAULT_CATEGORY_OPTIONS[0];
+    setExtraCategories(parts.slice(1));
+    setFormData({
+      title: t.title || '',
+      category: primaryCat,
+      amount: t.amount != null ? String(t.amount) : '',
+      time: t.time ? String(t.time).slice(0, 5) : '',
+      referenceId: t.referenceId || '',
+      paymentMethod: t.paymentMethod || 'nontunai',
+      shift: t.shift || currentShift,
+      date: t.date || todayISO(),
+      notes: t.notes || '',
+    });
+    if (t.proofUrl) {
+      setProofData({
+        preview_data_url: t.proofUrl,
+        draft: { payment_proof_id: t.paymentProofId ?? null },
+      });
+      setImgState('ok');
+    } else {
+      setProofData(null);
+    }
+    setEditingId(t.id);
+    setError('');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget || deleting) return;
+    setDeleting(true);
+    try {
+      await onDeleteTransaction?.(deleteTarget.id);
+      if (editingId === deleteTarget.id) {
+        setEditingId(null);
+        setProofData(null);
+        setExtraCategories([]);
+      }
+      setDeleteTarget(null);
+    } catch (err) {
+      setError(err?.message || 'Gagal menghapus transaksi.');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleAddCategoryRow = () => {
+    setExtraCategories((prev) => [...prev, DEFAULT_CATEGORY_OPTIONS[0]]);
+  };
+  const [proofOpen, setProofOpen] = useState(false);
+  const [pairDialog, setPairDialog] = useState('idle');
+  const [uploading, setUploading] = useState(false);
+  const [scanPreviewUrl, setScanPreviewUrl] = useState('');
+  const [proofError, setProofError] = useState('');
+  const proofInputId = useId();
+  const pairOpen = pairDialog === 'open';
+
+  const handleProofChange = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || uploading) return;
+
+    if (!PROOF_IMAGE_TYPES.includes(file.type)) {
+      setProofError('Pilih foto dalam format JPG, PNG, atau WebP.');
+      return;
+    }
+
+    setUploading(true);
+    setProofError('');
+    try {
+      const previewUrl = await readProofPreview(file);
+      setScanPreviewUrl(previewUrl);
+      const response = await extractTransactionProofRequest(file, {
+        shift: currentShift,
+        paymentMethod: 'nontunai',
+      });
+      const result = response?.data || {};
+      const nextProof = {
+        ...result,
+        draft: result.draft ?? response,
+        message: response?.message,
+        preview_data_url: previewUrl,
+      };
+      if (!USE_MOCK && !getPaymentProofId(nextProof)) {
+        throw new Error('Bukti tidak berhasil disimpan oleh server. Silakan coba unggah ulang.');
+      }
+
+      const extracted = buildFormFromProof(nextProof);
+      setProofData(nextProof);
+      setImgState('loading');
+      setError('');
+      setFormData((prev) => ({
+        ...extracted,
+        title: prev.title || extracted.title,
+        amount: extracted.amount === '' ? prev.amount : extracted.amount,
+        time: extracted.time || prev.time,
+        referenceId: extracted.referenceId || prev.referenceId,
+        notes: prev.notes,
+      }));
+    } catch (err) {
+      setProofError(extractBackendErrorMessage(err, 'Gagal mengunggah bukti transaksi.'));
+    } finally {
+      setUploading(false);
+      setScanPreviewUrl('');
+    }
+  };
+
+  const handleRemoveProof = () => {
+    setProofData(null);
+    setProofError('');
+    setError('');
+    setFormData((prev) => ({
+      ...prev,
+      title: '',
+      amount: '',
+      time: '',
+      referenceId: '',
+      notes: '',
+    }));
+  };
 
   // Animasi masuk: dua frame agar keadaan tersembunyi sempat ter-paint sebelum transisi
   const [ready, setReady] = useState(prefersReducedMotion);
@@ -753,30 +1018,18 @@ export default function OcrConfirmationPage({
     transition: `width 900ms ${EASE_OUT} ${settled ? 0 : BASE_DELAY + i * STAGGER + 350}ms`
   });
 
-  // Simulasi hasil cek duplikat dari backend atau hasil nyata dari capture HP
-  const isDuplicate = initialCapture
-    ? Boolean(initialCapture?.ocr_result?.duplicate_check?.is_duplicate)
-    : !isManualMode;
-  const proofImageSrc = initialCapture?.ocr_result?.preview_data_url || SAMPLE_PROOF;
+  const duplicateCheck = proofData?.duplicate_check;
+  const isDuplicate = Boolean(duplicateCheck?.is_duplicate);
+  const proofStatus = isDuplicate ? 'Duplikat' : duplicateCheck ? 'Sudah dicek' : 'Belum dicek';
+  const isManualMode = !proofData || Boolean(proofData.manual_input_required);
+  const proofImageSrc = proofData?.preview_data_url || '';
 
   const set = (key) => (e) => setFormData((prev) => ({ ...prev, [key]: e.target.value }));
   const setDirect = (key) => (value) => setFormData((prev) => ({ ...prev, [key]: value }));
 
-  const toggleManual = () => {
-    const next = !isManualMode;
-    setIsManualMode(next);
-    setError('');
-    setFormData((prev) => ({
-      ...(next ? MANUAL_RESULT : OCR_RESULT),
-      date: prev.date,
-      shift: prev.shift,
-      paymentMethod: prev.paymentMethod
-    }));
-  };
-
   const handleConfirm = async (e) => {
     e.preventDefault();
-    if (saving || saved) return;
+    if (saving || saved || uploading) return;
 
     if (!formData.amount || Number(formData.amount) <= 0) {
       setError('Nominal harus diisi dengan benar');
@@ -785,14 +1038,9 @@ export default function OcrConfirmationPage({
     setError('');
     setSaving(true);
 
-    const ocr = initialCapture?.ocr_result || {};
-    const paymentProofId =
-      ocr?.draft?.payment_proof_id ??
-      ocr?.proof?.proof_id ??
-      initialCapture?.payment_proof_id ??
-      null;
-    const duplicateMatches = Array.isArray(ocr?.duplicate_check?.matches)
-      ? ocr.duplicate_check.matches.map((m) => ({
+    const paymentProofId = getPaymentProofId(proofData);
+    const duplicateMatches = Array.isArray(duplicateCheck?.matches)
+      ? duplicateCheck.matches.map((m) => ({
           matched_transaction_id: m.matched_transaction_id,
           match_method: m.match_method,
           ...(m.similarity_score !== undefined ? { similarity_score: m.similarity_score } : {}),
@@ -800,25 +1048,46 @@ export default function OcrConfirmationPage({
       : undefined;
 
     try {
-      await onConfirmTransaction({
+      const allCategories = [formData.category || 'Fotocopy ( print hitam putih)', ...extraCategories].filter(Boolean);
+      const txPayload = {
         title: formData.title,
         type: 'pemasukan',
-        category: 'QRIS / Non-Tunai',
+        category: allCategories.join(', '),
         amount: Number(formData.amount),
         date: formData.date,
         time: formData.time,
         referenceId: formData.referenceId,
-        paymentMethod: formData.paymentMethod,
-        shift: formData.shift,
+        paymentMethod: proofData?.draft?.payment_method || 'nontunai',
+        shift: proofData?.draft?.shift || currentShift,
         notes: formData.notes,
-        proofUrl: initialCapture ? proofImageSrc : SAMPLE_PROOF,
+        proofUrl: proofImageSrc,
         paymentProofId,
-        isManualInput: !paymentProofId || isManualMode || Boolean(ocr.manual_input_required),
+        isManualInput: !paymentProofId || isManualMode,
         duplicateMatches,
         // Tanda duplikat tetap ikut tersimpan agar pemilik bisa meninjau
         isDuplicate
+      };
+      if (editingId && onUpdateTransaction) {
+        await onUpdateTransaction(editingId, txPayload);
+        setEditingId(null);
+      } else {
+        await onConfirmTransaction(txPayload);
+      }
+      setProofData(null);
+      setFormData({
+        title: '',
+        category: 'Fotocopy ( print hitam putih)',
+        amount: '',
+        time: '',
+        referenceId: '',
+        paymentMethod: 'nontunai',
+        shift: currentShift,
+        date: todayISO(),
+        notes: '',
       });
+      setExtraCategories([]);
       setSaved(true);
+      setTimeout(() => setSaved(false), 2500);
     } catch (err) {
       setError(err?.message || 'Gagal menyimpan transaksi ke server');
     } finally {
@@ -835,11 +1104,9 @@ export default function OcrConfirmationPage({
   const pctFilled = Math.round((filledCount / filled.length) * 100);
   const missing = filled.length - filledCount;
 
-  const accuracy = isManualMode ? 0 : OCR_ACCURACY;
-
   return (
     <div className="space-y-3 sm:space-y-5">
-      <style>{OCR_CSS + GLOW_CSS + SPARKLE_CSS + POP_CSS}</style>
+      <style>{OCR_CSS + GLOW_CSS + SPARKLE_CSS + POP_CSS + MODAL_CSS}</style>
 
       {/* HERO */}
       <section
@@ -856,63 +1123,47 @@ export default function OcrConfirmationPage({
         <div className="relative grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-[minmax(0,1fr)_28rem] lg:items-stretch xl:grid-cols-[minmax(0,1fr)_32rem]">
           {/* Kiri: judul + kontrol */}
           <div className="relative z-10 flex min-w-0 flex-col gap-4 sm:gap-6">
-            <div style={reveal(1, 10)}>
-              <p className="group flex flex-wrap items-center gap-x-2 gap-y-1 text-xs tabular-nums text-[color:var(--glass-text-soft)] sm:text-base">
-                <ScanText className={`h-3.5 w-3.5 sm:h-5 sm:w-5 text-[var(--text-inverse)] ${ICON_HOVER}`} aria-hidden="true" />
-                <span>Hasil baca otomatis (OCR)</span>
-                <span aria-hidden="true" className="hidden text-[color:var(--glass-text-dim)] sm:inline">
-                  ·
-                </span>
-                <span className="whitespace-nowrap">{isManualMode ? 'Diisi manual' : `Akurasi ${OCR_ACCURACY}%`}</span>
-              </p>
-            </div>
-
             <div className="flex flex-1 flex-col justify-center gap-3" style={reveal(1, 10)}>
               <h1 className="space-y-0.5 break-words sm:space-y-2.5 font-semibold leading-[1.15] tracking-tight">
                 <span className="block text-base font-medium text-[color:var(--glass-text-soft)] sm:text-3xl lg:text-4xl xl:text-5xl">
-                  Konfirmasi
+                  Catat Pendapatan{' '}
                 </span>
-                <span className="block text-2xl sm:text-4xl lg:text-5xl xl:text-6xl">bukti pembayaran</span>
+                <span className="block text-2xl sm:text-4xl lg:text-5xl xl:text-6xl">Non-Tunai</span>
               </h1>
               <p className="text-sm text-[color:var(--glass-text-soft)] sm:text-base">
-                Periksa dan koreksi nominal serta ID transaksi sebelum disimpan
+                Cocokkan nominal dan ID transaksi dengan bukti pembayaran sebelum menyimpan.
               </p>
+              <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => setProofOpen(true)}
+                  disabled={saving || saved}
+                  aria-haspopup="dialog"
+                  aria-expanded={proofOpen}
+                  className={`${heroControl} disabled:pointer-events-none disabled:opacity-60`}
+                >
+                  <Camera className={`h-4 w-4 shrink-0 text-[var(--royal-600)] sm:h-5 sm:w-5 ${ICON_HOVER}`} aria-hidden="true" />
+                  Bukti transaksi
+                  {proofData && (
+                    <>
+                      <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--cash-in)]" aria-hidden="true" />
+                      <span className="sr-only">(terlampir)</span>
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPairDialog('open')}
+                  aria-haspopup="dialog"
+                  aria-expanded={pairOpen}
+                  className={heroControl}
+                >
+                  <QrCode className={`h-4 w-4 shrink-0 text-[var(--royal-600)] sm:h-5 sm:w-5 ${ICON_HOVER}`} aria-hidden="true" />
+                  Generate pairing kamera
+                </button>
+              </div>
             </div>
 
-            <div className="mt-auto flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end" style={reveal(1, 10)}>
-              <SegmentedSwitch
-                value={formData.shift}
-                onChange={setDirect('shift')}
-                options={SHIFT_OPTIONS}
-                ariaLabel="Shift kerja"
-                mobileFull
-                disabled={saved}
-              />
-              <button
-                type="button"
-                onClick={toggleManual}
-                disabled={saved}
-                className="group relative inline-flex min-h-12 w-full cursor-pointer items-center justify-center rounded-2xl border border-[var(--glass-border)] bg-[var(--glass-subtle)] px-3.5 text-sm sm:min-h-14 sm:w-auto sm:justify-start sm:px-4 font-semibold text-[var(--text-inverse)] backdrop-blur-xl outline-none transition-all duration-200 hover:-translate-y-0.5 hover:bg-[var(--glass-line)] hover:shadow-[var(--shadow-inset-hero-hover)] focus-visible:ring-2 focus-visible:ring-[color:var(--ring-on-dark)] active:translate-y-0 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0 disabled:hover:shadow-none motion-reduce:transition-none"
-              >
-                {/* Dua label ditumpuk: ganti mode = cross-fade, lebar tombol tidak melompat */}
-                <span className="relative grid">
-                  <span
-                    aria-hidden={isManualMode}
-                    className={`col-start-1 row-start-1 inline-flex items-center gap-2 whitespace-nowrap transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${isManualMode ? '-translate-y-2 opacity-0' : 'translate-y-0 opacity-100'}`}
-                  >
-                    <Pencil className={`h-4 w-4 ${ICON_HOVER}`} aria-hidden="true" />
-                    Bukti buram? Isi manual
-                  </span>
-                  <span
-                    aria-hidden={!isManualMode}
-                    className={`col-start-1 row-start-1 inline-flex items-center gap-2 whitespace-nowrap transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${isManualMode ? 'translate-y-0 opacity-100' : 'translate-y-2 opacity-0'}`}
-                  >
-                    <RotateCcw className={`h-4 w-4 ${ICON_HOVER}`} aria-hidden="true" />
-                    Kembali ke hasil OCR
-                  </span>
-                </span>
-              </button>
-            </div>
           </div>
 
           {/* Kanan: ringkasan (kartu kaca) */}
@@ -935,32 +1186,10 @@ export default function OcrConfirmationPage({
                     <Wallet className={`h-4 w-4 text-[var(--text-inverse)] ${ICON_HOVER}`} aria-hidden="true" />
                     {isManualMode ? 'Nominal' : 'Nominal terbaca'}
                   </p>
-                  <span className="inline-flex items-center gap-1 rounded-full bg-[var(--glass-line)] px-2.5 py-1 text-xs font-medium tabular-nums">
-                    {isManualMode ? (
-                      <Pencil className={`h-3.5 w-3.5 ${ICON_HOVER}`} aria-hidden="true" />
-                    ) : (
-                      <ScanText className={`h-3.5 w-3.5 ${ICON_HOVER}`} aria-hidden="true" />
-                    )}
-                    {isManualMode ? 'Diisi manual' : `Akurasi ${OCR_ACCURACY}%`}
-                  </span>
                 </div>
                 <p className="mt-2 break-words text-xl font-semibold tabular-nums tracking-tight sm:text-2xl lg:text-3xl">
                   {hasAmount ? formatRupiah(amountNumber) : 'Rp —'}
                 </p>
-
-                <p className="mt-3 text-right text-xs text-[color:var(--glass-text-soft)]">
-                  {isManualMode ? 'Tidak ada hasil baca' : `Keyakinan hasil baca ${accuracy}%`}
-                </p>
-                <div
-                  className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[var(--glass-line)]"
-                  role="progressbar"
-                  aria-valuenow={accuracy}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-label={`Keyakinan hasil baca ${accuracy} persen`}
-                >
-                  <div className="h-full rounded-full bg-[var(--text-inverse)]" style={grow(accuracy, 2)} />
-                </div>
                 <div className="mt-2.5 flex justify-between gap-3 text-xs tabular-nums text-[color:var(--glass-text-soft)]">
                   <span className="flex min-w-0 items-center gap-1">
                     <Hash className={`h-3.5 w-3.5 shrink-0 ${ICON_HOVER}`} aria-hidden="true" />
@@ -989,7 +1218,7 @@ export default function OcrConfirmationPage({
                   )}
                   Status bukti
                 </p>
-                <p className="mt-2 text-xl font-semibold tracking-tight sm:text-2xl">{isDuplicate ? 'Duplikat' : 'Belum dicek'}</p>
+                <p className="mt-2 text-xl font-semibold tracking-tight sm:text-2xl">{proofStatus}</p>
                 <div className="mt-auto pt-3">
                   <p
                     className={`flex items-center gap-1.5 text-xs ${isDuplicate ? 'font-medium text-[var(--text-inverse)]' : 'text-[color:var(--glass-text-soft)]'
@@ -998,7 +1227,7 @@ export default function OcrConfirmationPage({
                     {isDuplicate && (
                       <span className="inline-block h-2 w-2 shrink-0 rounded-full bg-[var(--amber-400)]" aria-hidden="true" />
                     )}
-                    {isDuplicate ? 'Ditandai Perlu ditinjau' : 'Tanpa ID, tidak bisa dicek'}
+                    {isDuplicate ? 'Ditandai Perlu ditinjau' : duplicateCheck ? 'Tidak terindikasi duplikat' : 'Unggah bukti untuk diperiksa'}
                   </p>
                 </div>
               </div>
@@ -1079,7 +1308,14 @@ export default function OcrConfirmationPage({
             right={<span className={tagClass}>{isManualMode ? 'Isi manual' : 'Hasil OCR'}</span>}
           />
           <div className="relative flex flex-1 items-center justify-center overflow-hidden rounded-xl border border-[var(--border-default)] bg-[var(--surface-muted)] p-2">
-            {imgState === 'error' ? (
+            {!proofData ? (
+              <div className="group grid place-items-center gap-2 py-10 text-center sm:py-16">
+                <ImageOff className={`h-6 w-6 text-[var(--text-muted)] ${ICON_HOVER}`} aria-hidden="true" />
+                <p className="text-[13px] font-medium text-[var(--text-main)] sm:text-sm">
+                  {uploading ? 'Sedang membaca bukti dengan OCR…' : 'Belum ada foto bukti'}
+                </p>
+              </div>
+            ) : !proofImageSrc || imgState === 'error' ? (
               <div className="group grid place-items-center gap-2 py-10 text-center sm:py-16">
                 <ImageOff className={`h-6 w-6 text-[var(--text-muted)] ${ICON_HOVER}`} aria-hidden="true" />
                 <p className="text-[13px] font-medium text-[var(--text-main)] sm:text-sm">Gambar bukti tidak bisa dimuat</p>
@@ -1090,17 +1326,38 @@ export default function OcrConfirmationPage({
                 {imgState === 'loading' && (
                   <div aria-hidden="true" className="absolute inset-2 animate-pulse rounded-lg bg-[var(--border-default)] opacity-50" />
                 )}
-                <img
-                  src={proofImageSrc}
-                  alt="Bukti pembayaran"
-                  onLoad={() => setImgState('ok')}
-                  onError={() => setImgState('error')}
-                  className={`max-h-64 max-w-full rounded-lg bg-[var(--surface-card)] object-contain sm:max-h-80 transition-[opacity,transform] duration-500 hover:scale-[1.03] motion-reduce:transition-none ${imgState === 'ok' ? 'opacity-100' : 'opacity-0'
-                    }`}
-                />
+                <button
+                  type="button"
+                  onClick={() => setZoomOpen(true)}
+                  aria-label="Perbesar gambar bukti"
+                  title="Klik untuk memperbesar"
+                  className={`cursor-zoom-in rounded-lg outline-none ${focusRing}`}
+                >
+                  <img
+                    src={proofImageSrc}
+                    alt="Bukti pembayaran"
+                    onLoad={() => setImgState('ok')}
+                    onError={() => setImgState('error')}
+                    className={`max-h-64 max-w-full rounded-lg bg-[var(--surface-card)] object-contain sm:max-h-80 transition-[opacity,transform] duration-500 hover:scale-[1.03] motion-reduce:transition-none ${imgState === 'ok' ? 'opacity-100' : 'opacity-0'
+                      }`}
+                  />
+                </button>
               </>
             )}
           </div>
+          {proofData && (
+            <div className="mt-2.5 flex justify-end">
+              <button
+                type="button"
+                onClick={handleRemoveProof}
+                disabled={saving || saved}
+                className={`group flex cursor-pointer items-center gap-1.5 text-xs font-medium text-[var(--cash-out)] hover:underline ${focusRing}`}
+              >
+                <Trash2 className={`h-3.5 w-3.5 ${ICON_HOVER}`} aria-hidden="true" />
+                Hapus foto
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Form hasil ekstraksi */}
@@ -1144,41 +1401,97 @@ export default function OcrConfirmationPage({
                 {isManualMode ? 'Nominal (Rp)' : 'Nominal terbaca (Rp)'}
               </label>
               <GlowField>
-                <input
-                  id="ocr-amount"
-                  type="number"
-                  inputMode="numeric"
-                  required
-                  min="1"
-                  value={formData.amount}
-                  onChange={set('amount')}
-                  disabled={saved}
-                  aria-describedby="ocr-amount-hint"
-                  className={`${field} h-12 text-lg font-medium tabular-nums`}
-                />
+                <div className="relative flex items-center">
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-3.5 text-base font-semibold text-[var(--text-muted)] select-none"
+                  >
+                    Rp
+                  </span>
+                  <input
+                    id="ocr-amount"
+                    type="text"
+                    inputMode="numeric"
+                    required
+                    value={
+                      formData.amount !== '' && formData.amount != null && String(formData.amount).replace(/\D/g, '') !== ''
+                        ? Number(String(formData.amount).replace(/\D/g, '')).toLocaleString('id-ID')
+                        : ''
+                    }
+                    onChange={(e) => {
+                      const digits = e.target.value.replace(/\D/g, '');
+                      setFormData((prev) => ({ ...prev, amount: digits }));
+                    }}
+                    disabled={saved}
+                    className={`${field} h-12 pl-11 text-lg font-medium tabular-nums`}
+                  />
+                </div>
               </GlowField>
-              <p id="ocr-amount-hint" className={`${hint} tabular-nums`}>
-                {hasAmount ? formatRupiah(amountNumber) : 'Ubah jika hasil baca salah'}
-              </p>
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label htmlFor="ocr-ref" className={label}>
-                  ID transaksi
+                <label htmlFor="ocr-category" className={label}>
+                  Kategori
                 </label>
-                <GlowField>
-                  <input
-                    id="ocr-ref"
-                    type="text"
-                    value={formData.referenceId}
-                    onChange={set('referenceId')}
+                <div className="flex items-center gap-2">
+                  <GlowField className="min-w-0 flex-1">
+                    <select
+                      id="ocr-category"
+                      value={formData.category || 'Fotocopy ( print hitam putih)'}
+                      onChange={set('category')}
+                      disabled={saved}
+                      className={field}
+                    >
+                      {DEFAULT_CATEGORY_OPTIONS.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
+                  </GlowField>
+                  <button
+                    type="button"
+                    onClick={handleAddCategoryRow}
                     disabled={saved}
-                    placeholder="NMID-992144812"
-                    className={`${field} font-mono max-sm:text-base`}
-                  />
-                </GlowField>
-                <p className={hint}>Dipakai untuk cek duplikat</p>
+                    title="Tambah kolom kategori"
+                    aria-label="Tambah kolom kategori"
+                    className={`flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] text-[var(--royal-600)] transition-colors hover:border-[color:var(--royal-500)] hover:bg-[var(--royal-50)] ${focusRing}`}
+                  >
+                    <Plus className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
+                {extraCategories.map((catVal, idx) => (
+                  <div key={idx} className="mt-2 flex items-center gap-2">
+                    <GlowField className="min-w-0 flex-1">
+                      <select
+                        aria-label={`Kategori tambahan ${idx + 1}`}
+                        value={catVal}
+                        onChange={(e) =>
+                          setExtraCategories((prev) => prev.map((v, i) => (i === idx ? e.target.value : v)))
+                        }
+                        disabled={saved}
+                        className={field}
+                      >
+                        {DEFAULT_CATEGORY_OPTIONS.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {cat}
+                          </option>
+                        ))}
+                      </select>
+                    </GlowField>
+                    <button
+                      type="button"
+                      onClick={() => setExtraCategories((prev) => prev.filter((_, i) => i !== idx))}
+                      disabled={saved}
+                      title="Hapus kategori"
+                      aria-label="Hapus kategori"
+                      className={`flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] text-[var(--cash-out)] transition-colors hover:bg-[var(--cash-out-light)] ${focusRing}`}
+                    >
+                      <X className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                ))}
               </div>
 
               <div>
@@ -1211,7 +1524,8 @@ export default function OcrConfirmationPage({
               <SparkleSaveButton
                 saved={saved}
                 saving={saving}
-                locked={!hasAmount}
+                locked={!hasAmount || uploading}
+                lockHint={uploading ? 'Tunggu hingga bukti selesai diproses' : undefined}
                 label={isDuplicate ? 'Simpan dengan tanda Perlu ditinjau' : 'Konfirmasi dan simpan'}
               />
               {onCancel && (
@@ -1239,6 +1553,315 @@ export default function OcrConfirmationPage({
           </form>
         </div>
       </section>
+
+      {/* RIWAYAT TRANSAKSI HARI INI */}
+      {(() => {
+        const today = todayISO();
+        const todayList = (transactions || [])
+          .filter((t) => t.date === today && (t.paymentMethod || 'tunai').toLowerCase() !== 'tunai')
+          .sort((a, b) => {
+            const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+            const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+            if (tb !== ta) return tb - ta;
+            return String(b.id || '').localeCompare(String(a.id || ''), undefined, { numeric: true });
+          });
+        return (
+          <section className="card min-w-0 max-sm:!p-3" style={reveal(8)}>
+            <CardHeader
+              title="Riwayat transaksi hari ini"
+              hint={`Daftar transaksi yang sudah tersimpan pada ${today}`}
+              right={
+                <span className="rounded-full bg-[var(--surface-muted)] px-2.5 py-1 text-xs font-medium text-[var(--text-muted)]">
+                  {todayList.length} transaksi
+                </span>
+              }
+            />
+            {todayList.length === 0 ? (
+              <p className="py-6 text-center text-xs text-[var(--text-muted)]">
+                Belum ada transaksi hari ini.
+              </p>
+            ) : (
+              <div className="overflow-x-auto rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)]">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-[var(--border-default)] bg-[var(--surface-muted)] text-[var(--text-muted)]">
+                    <tr>
+                      <th className="px-3 py-2 font-medium">Nama</th>
+                      <th className="px-3 py-2 font-medium">Kategori</th>
+                      <th className="px-3 py-2 font-medium">Metode</th>
+                      <th className="px-3 py-2 font-medium">Waktu</th>
+                      <th className="px-3 py-2 text-right font-medium">Nominal</th>
+                      <th className="px-3 py-2 text-center font-medium">Bukti</th>
+                      <th className="px-3 py-2 font-medium">Keterangan</th>
+                      <th className="px-3 py-2 text-center font-medium">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-default)]">
+                    {todayList.map((t, i) => {
+                      const out = t.type === 'pengeluaran';
+                      return (
+                        <tr key={t.id ?? `${t.date}-${t.time}-${i}`}>
+                          <td className="px-3 py-2 font-medium text-[var(--text-main)]">
+                            {t.title || '-'}
+                          </td>
+                          <td className="px-3 py-2 text-[var(--text-muted)]">
+                            {t.category || '-'}
+                          </td>
+                          <td className="px-3 py-2 text-[var(--text-muted)]">
+                            {(t.paymentMethod || 'tunai') === 'tunai' ? 'Tunai' : 'Non-Tunai'}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2 tabular-nums text-[var(--text-muted)]">
+                            {t.time || '-'}
+                          </td>
+                          <td
+                            className={`whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums ${
+                              out ? 'text-[var(--cash-out)]' : 'text-[var(--cash-in)]'
+                            }`}
+                          >
+                            {out ? '- ' : '+ '}
+                            {formatRupiah(t.amount)}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2 text-center">
+                            {t.proofUrl ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setHistoryProofUrl(t.proofUrl);
+                                  setZoomOpen(true);
+                                }}
+                                className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--border-default)] bg-[var(--surface-card)] px-2.5 py-1 text-[11px] font-medium text-[var(--royal-600)] hover:bg-[var(--royal-50)]"
+                              >
+                                <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                                Lihat
+                              </button>
+                            ) : (t.hasProof || t.paymentProofId) ? (
+                              <span className="text-[11px] font-medium text-[var(--cash-in)]">Terlampir</span>
+                            ) : (
+                              <span className="text-[11px] text-[var(--text-muted)]">Tanpa nota</span>
+                            )}
+                          </td>
+                          <td className="px-3 py-2 text-[var(--text-muted)]">
+                            {t.notes || '-'}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2 text-center">
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => handleStartEdit(t)}
+                                title="Edit transaksi"
+                                aria-label="Edit transaksi"
+                                className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-[var(--border-default)] bg-[var(--surface-card)] text-[var(--royal-600)] hover:bg-[var(--royal-50)] ${focusRing}`}
+                              >
+                                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setDeleteTarget(t)}
+                                title="Hapus transaksi"
+                                aria-label="Hapus transaksi"
+                                className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-[var(--border-default)] bg-[var(--surface-card)] text-[var(--cash-out)] hover:bg-[var(--cash-out-light)] ${focusRing}`}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        );
+      })()}
+
+      <Modal
+        open={proofOpen}
+        onClose={() => setProofOpen(false)}
+        Icon={Camera}
+        title="Bukti transaksi"
+        hint="Foto nota fisik atau tangkapan layar pembayaran QRIS atau transfer"
+        footer={
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() => setProofOpen(false)}
+              className={`rounded-xl bg-[var(--royal-600)] px-5 py-2 text-sm font-semibold text-[var(--text-inverse)] transition-all duration-200 hover:bg-[var(--royal-700)] active:scale-95 motion-reduce:transition-none ${focusRing}`}
+            >
+              Selesai
+            </button>
+          </div>
+        }
+      >
+        {uploading ? (
+          <div className="space-y-3 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-muted)] p-3">
+            {scanPreviewUrl && (
+              <div className="relative flex max-h-72 justify-center overflow-hidden rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)]">
+                <img
+                  src={scanPreviewUrl}
+                  alt="Sedang memindai bukti"
+                  className="max-h-72 w-auto object-contain opacity-90"
+                />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 bg-[var(--royal-600)]/10"
+                />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 h-1 bg-gradient-to-r from-transparent via-[var(--royal-500)] to-transparent shadow-[0_0_14px_3px_var(--royal-400)] animate-[ocrScan_1.8s_ease-in-out_infinite]"
+                />
+                <style>{`
+                  @keyframes ocrScan {
+                    0%, 100% { top: 4%; }
+                    50% { top: 94%; }
+                  }
+                `}</style>
+              </div>
+            )}
+            <p role="status" className="flex items-center justify-center gap-2 py-1 text-center text-xs font-medium text-[var(--royal-600)]">
+              <ScanText className="h-4 w-4 animate-pulse" aria-hidden="true" />
+              Sedang membaca bukti dengan OCR…
+            </p>
+          </div>
+        ) : proofData ? (
+          <div className="space-y-3 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-muted)] p-3">
+            {proofImageSrc && imgState !== 'error' && (
+              <div className="flex max-h-72 justify-center overflow-hidden rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)]">
+                <img src={proofImageSrc} alt="Pratinjau bukti" className="max-h-72 w-auto object-contain" />
+              </div>
+            )}
+            <div className="flex items-center justify-between gap-3 text-xs">
+              <p className="text-[var(--text-muted)]">
+                {proofData.message || (isManualMode ? 'Lengkapi detail transaksi secara manual.' : 'Data OCR sudah disalin ke formulir.')}
+              </p>
+              <button
+                type="button"
+                onClick={handleRemoveProof}
+                className={`group inline-flex shrink-0 cursor-pointer items-center gap-1 font-medium text-[var(--cash-out)] hover:underline ${focusRing}`}
+              >
+                <Trash2 className={`h-3.5 w-3.5 ${ICON_HOVER}`} aria-hidden="true" />
+                Hapus
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div>
+            <input
+              type="file"
+              id={proofInputId}
+              accept={PROOF_IMAGE_TYPES.join(',')}
+              onChange={handleProofChange}
+              className="peer sr-only"
+            />
+            <label
+              htmlFor={proofInputId}
+              className="group flex cursor-pointer flex-col items-center justify-center gap-2.5 rounded-2xl border-2 border-dashed border-[var(--border-default)] bg-[var(--surface-muted)] p-5 text-center transition-colors hover:border-[color:var(--royal-500)] peer-focus-visible:border-[color:var(--royal-400)] peer-focus-visible:ring-2 peer-focus-visible:ring-[color:var(--royal-300)] motion-reduce:transition-none sm:p-6"
+            >
+              <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[var(--surface-card)] text-[var(--royal-600)] shadow-[var(--shadow-royal-card)]">
+                <Camera className={`h-6 w-6 ${ICON_HOVER}`} aria-hidden="true" />
+              </span>
+              <span>
+                <span className="block text-[13px] font-semibold text-[var(--text-main)] sm:text-sm">Pilih foto bukti</span>
+                <span className="mt-0.5 block text-xs text-[var(--text-muted)]">JPG, PNG, atau WebP</span>
+              </span>
+            </label>
+          </div>
+        )}
+        {proofError && (
+          <p role="alert" className="mt-3 text-xs font-medium text-[var(--cash-out)]">
+            {proofError}
+          </p>
+        )}
+      </Modal>
+
+      {pairDialog !== 'idle' && (
+
+      <Modal
+          open={pairOpen}
+          onClose={() => setPairDialog('closed')}
+          Icon={QrCode}
+          title="Pairing kamera HP"
+          hint="Hubungkan HP sebagai kamera untuk memotret nota langsung"
+          maxWidth="sm:max-w-xl"
+          keepMounted
+        >
+          <PairPhonePanel isShiftActive={isShiftActive} />
+        </Modal>
+      )}
+      {deleteTarget &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Konfirmasi hapus transaksi"
+            onClick={() => !deleting && setDeleteTarget(null)}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-sm rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)] p-5 shadow-xl space-y-4"
+            >
+              <div className="space-y-1">
+                <h3 className="text-base font-semibold text-[var(--text-main)]">Hapus transaksi ini?</h3>
+                <p className="text-xs text-[var(--text-muted)]">
+                  Transaksi <span className="font-semibold text-[var(--text-main)]">{deleteTarget.title || deleteTarget.category}</span> sebesar{' '}
+                  <span className="font-semibold text-[var(--text-main)]">{formatRupiah(deleteTarget.amount)}</span> akan dihapus permanen dari database.
+                </p>
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => setDeleteTarget(null)}
+                  className={`h-9 cursor-pointer rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] px-3.5 text-xs font-medium text-[var(--text-main)] hover:bg-[var(--surface-muted)] ${focusRing}`}
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={handleConfirmDelete}
+                  className={`h-9 cursor-pointer rounded-xl bg-[var(--cash-out)] px-3.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-60 ${focusRing}`}
+                >
+                  {deleting ? 'Menghapus...' : 'Hapus'}
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
+      {zoomOpen && (historyProofUrl || proofImageSrc) &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Pratinjau bukti pembayaran"
+            onClick={() => {
+              setZoomOpen(false);
+              setHistoryProofUrl('');
+            }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setZoomOpen(false);
+                setHistoryProofUrl('');
+              }}
+              aria-label="Tutup pratinjau"
+              className={`absolute top-4 right-4 flex h-10 w-10 cursor-pointer items-center justify-center rounded-full bg-white/15 text-white transition-colors hover:bg-white/25 ${focusRing}`}
+            >
+              <X className="h-5 w-5" aria-hidden="true" />
+            </button>
+            <img
+              src={historyProofUrl || proofImageSrc}
+              alt="Bukti pembayaran diperbesar"
+              onClick={(e) => e.stopPropagation()}
+              className="max-h-[88vh] max-w-[92vw] rounded-2xl bg-[var(--surface-card)] object-contain shadow-2xl"
+            />
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

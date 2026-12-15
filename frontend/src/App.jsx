@@ -146,7 +146,7 @@ function MainApp() {
   const captureInitRef = useRef(false);
   const lastCaptureIdRef = useRef(null);
 
-  // Polling foto terbaru dari HP secara global agar foto langsung masuk ke halaman Konfirmasi OCR
+  // Polling foto terbaru dari HP untuk membuka halaman Catat Pendapatan Non-Tunai.
   const pollGlobalCaptures = useCallback(async () => {
     if (!currentUser || !getStoredToken()) return;
     const res = await getRecentCaptures(1);
@@ -221,6 +221,14 @@ function MainApp() {
   const [dashboardSummary, setDashboardSummary] = useState(null);
   const [recapSummary, setRecapSummary] = useState(null);
   const [activeSession, setActiveSession] = useState(null);
+  const [closedSessionFolders, setClosedSessionFolders] = useState(() => {
+    try {
+      const saved = localStorage.getItem('esbe_closed_session_recaps');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
 
   const isOwner = currentUser?.role === 'Pemilik';
 
@@ -235,7 +243,10 @@ function MainApp() {
             cache[String(row.transaction_id)] ||
             cache[String(row.payment_proof_id)] ||
             '';
-          return mapBackendTransactionToUi(row, cached);
+          const mapped = mapBackendTransactionToUi(row, cached);
+          const cachedCat = getCategoryFromCache(row.transaction_id);
+          if (cachedCat) mapped.category = cachedCat;
+          return mapped;
         })
       );
     } catch (err) {
@@ -306,7 +317,10 @@ function MainApp() {
               cache[String(row.transaction_id)] ||
               cache[String(row.payment_proof_id)] ||
               '';
-            return mapBackendTransactionToUi(row, cached);
+            const mapped = mapBackendTransactionToUi(row, cached);
+            const cachedCat = getCategoryFromCache(row.transaction_id);
+            if (cachedCat) mapped.category = cachedCat;
+            return mapped;
           })
         );
       })
@@ -329,15 +343,15 @@ function MainApp() {
     let cancelled = false;
     const req = selectedDate
       ? getDashboardSummaryRequest(selectedDate).then((res) => {
-          if (cancelled) return;
-          setDashboardSummary(res?.data || null);
-          setRecapSummary(null);
-        })
+        if (cancelled) return;
+        setDashboardSummary(res?.data || null);
+        setRecapSummary(null);
+      })
       : getRecapRequest({ groupBy: 'date' }).then((res) => {
-          if (cancelled) return;
-          setRecapSummary(res?.data || null);
-          setDashboardSummary(null);
-        });
+        if (cancelled) return;
+        setRecapSummary(res?.data || null);
+        setDashboardSummary(null);
+      });
     req.catch((err) => {
       if (!cancelled) console.error('Gagal memuat ringkasan dashboard:', err);
     });
@@ -424,7 +438,8 @@ function MainApp() {
 
     const paymentMethod = String(newTrxData.paymentMethod || 'tunai').toLowerCase();
     const shift = String(newTrxData.shift || currentUser?.shift || 'pagi').toLowerCase();
-    const categoryId = CATEGORY_ID_BY_NAME[newTrxData.category];
+    const primaryCategory = String(newTrxData.category || '').split(',')[0].trim();
+    const categoryId = CATEGORY_ID_BY_NAME[primaryCategory] ?? CATEGORY_ID_BY_NAME[newTrxData.category];
     const trxTime = newTrxData.time ? String(newTrxData.time).slice(0, 5) : undefined;
     const idempotencyKey =
       typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -490,8 +505,9 @@ function MainApp() {
           }
         }
         const mapped = mapBackendTransactionToUi(savedRow, newTrxData.proofUrl || '');
-        if (!mapped.category || mapped.category === 'Lain-lain') {
-          if (newTrxData.category) mapped.category = newTrxData.category;
+        if (newTrxData.category) {
+          saveCategoryToCache(savedRow.transaction_id, newTrxData.category);
+          mapped.category = newTrxData.category;
         }
         setTransactions((prev) => {
           const withoutDup = prev.filter((t) => t.id !== mapped.id);
@@ -554,7 +570,52 @@ function MainApp() {
     }
   };
 
-  // Handler Hapus Transaksi (Hanya Pemilik -> DELETE /transactions/:id)
+  const handleUpdateTransaction = async (id, updatedData) => {
+    if (USE_MOCK) {
+      const updated = transactions.map((t) => (t.id === id ? { ...t, ...updatedData } : t));
+      setTransactions(updated);
+      localStorage.setItem('esbe_mock_transactions', JSON.stringify(updated));
+      return updated.find((t) => t.id === id);
+    }
+
+    const target = transactions.find((t) => t.id === id);
+    const rawId = target?.transactionId ?? id;
+    const numericId = Number(String(rawId).replace(/^TRX-/i, '')) || rawId;
+    const primaryCategory = String(updatedData.category || '').split(',')[0].trim();
+    const categoryId = CATEGORY_ID_BY_NAME[primaryCategory] ?? CATEGORY_ID_BY_NAME[updatedData.category];
+    const trxTime = updatedData.time ? String(updatedData.time).slice(0, 5) : undefined;
+
+    const patchPayload = {
+      title: updatedData.title,
+      transaction_type: updatedData.type || 'pemasukan',
+      amount: Math.round(Number(updatedData.amount)),
+      ...(categoryId ? { category_id: categoryId } : {}),
+      ...(updatedData.date ? { transaction_date: updatedData.date } : {}),
+      ...(trxTime ? { transaction_time: trxTime } : {}),
+      notes: updatedData.notes ?? '',
+    };
+
+    const res = await updateTransactionRequest(numericId, patchPayload);
+    const savedRow = res?.data?.transaction || res?.transaction;
+    if (updatedData.category) {
+      saveCategoryToCache(savedRow?.transaction_id ?? numericId, updatedData.category);
+    }
+    setTransactions((prev) =>
+      prev.map((t) => {
+        if (t.id !== id) return t;
+        if (savedRow) {
+          const mapped = mapBackendTransactionToUi(savedRow, t.proofUrl || '');
+          if (updatedData.category) mapped.category = updatedData.category;
+          return mapped;
+        }
+        return { ...t, ...updatedData };
+      }),
+    );
+    loadDashboardSummary();
+    return savedRow;
+  };
+
+  // Handler Hapus Transaksi (DELETE /transactions/:id)
   const handleDeleteTransaction = async (id) => {
     if (USE_MOCK) {
       if (confirm('Yakin ingin menghapus transaksi ini dari riwayat?')) {
@@ -566,7 +627,8 @@ function MainApp() {
     }
 
     const target = transactions.find((t) => t.id === id);
-    const numericId = target?.transactionId ?? id;
+    const rawId = target?.transactionId ?? id;
+    const numericId = Number(String(rawId).replace(/^TRX-/i, '')) || rawId;
     try {
       await deleteTransactionRequest(numericId);
       setTransactions((prev) => prev.filter((t) => t.id !== id));
@@ -576,9 +638,28 @@ function MainApp() {
     }
   };
 
-  const handleCloseSession = useCallback(async () => {
-    await closeSessionRequest();
+  const handleCloseSession = useCallback(async (recapPayload) => {
+    try {
+      await closeSessionRequest();
+    } catch {
+      // Abaikan bila sesi backend sudah tertutup sebelumnya
+    }
     setActiveSession(null);
+    if (recapPayload) {
+      const closedIds = new Set((recapPayload.transactions || []).map((t) => t.id).filter(Boolean));
+      if (closedIds.size > 0) {
+        setTransactions((prev) => prev.filter((t) => !closedIds.has(t.id)));
+      }
+      setClosedSessionFolders((prev) => {
+        const next = [recapPayload, ...prev];
+        try {
+          localStorage.setItem('esbe_closed_session_recaps', JSON.stringify(next));
+        } catch {
+          // Abaikan bila storage penuh
+        }
+        return next;
+      });
+    }
   }, []);
 
   const handleStartNewSession = useCallback(async (shift) => {
@@ -598,6 +679,21 @@ function MainApp() {
       localStorage.setItem('esbe_mock_transactions', JSON.stringify(INITIAL_MOCK_TRANSACTIONS));
     }
   };
+
+  const closedTxIds = useMemo(() => {
+    const ids = new Set();
+    for (const folder of closedSessionFolders) {
+      for (const trx of folder.transactions || []) {
+        if (trx?.id != null) ids.add(trx.id);
+      }
+    }
+    return ids;
+  }, [closedSessionFolders]);
+
+  const activeTransactions = useMemo(
+    () => transactions.filter((t) => !closedTxIds.has(t.id)),
+    [transactions, closedTxIds],
+  );
 
   // Kalkulasi statistik kas untuk sayap Header Owner (selaras dengan tanggal aktif Dashboard)
   const ownerStats = useMemo(() => {
@@ -768,7 +864,7 @@ function MainApp() {
               {/* RENDER HALAMAN SESUAI TAB AKTIF */}
               {displayPage === 'dashboard' && (
                 <DashboardPage
-                  transactions={transactions}
+                  transactions={activeTransactions}
                   dashboardSummary={isOwner ? dashboardSummary : null}
                   activeSession={activeSession}
                   currentUser={currentUser}
@@ -782,10 +878,11 @@ function MainApp() {
               {displayPage === 'form' && !isOwner && (
                 <TransactionFormPage
                   currentShift={currentUser?.shift}
-                  transactions={transactions}
+                  transactions={activeTransactions}
                   onSaveTransaction={handleSaveTransaction}
+                  onUpdateTransaction={handleUpdateTransaction}
+                  onDeleteTransaction={handleDeleteTransaction}
                   onNavigateToHistory={() => setCurrentPage('history')}
-                  onNavigateToOcr={() => setCurrentPage('ocr')}
                 />
               )}
 
@@ -793,11 +890,15 @@ function MainApp() {
                 <OcrConfirmationPage
                   key={incomingCapture?.id ?? 'new'}
                   initialCapture={incomingCapture}
+                  transactions={activeTransactions}
+                  currentShift={activeSession?.shift || currentUser.shift}
+                  isShiftActive={Boolean(activeSession)}
                   onConfirmTransaction={async (data) => {
                     await handleSaveTransaction(data);
                     setIncomingCapture(null);
-                    setCurrentPage('history');
                   }}
+                  onUpdateTransaction={handleUpdateTransaction}
+                  onDeleteTransaction={handleDeleteTransaction}
                   onCancel={() => {
                     setIncomingCapture(null);
                     setCurrentPage('form');
@@ -809,6 +910,7 @@ function MainApp() {
                 <HistoryPage
                   transactions={transactions}
                   userRole={currentUser.role}
+                  closedSessionFolders={closedSessionFolders}
                   onDeleteTransaction={handleDeleteTransaction}
                   onApproveTransaction={handleApproveTransaction}
                   onResetMockData={USE_MOCK ? handleResetMockData : undefined}
@@ -820,11 +922,12 @@ function MainApp() {
                 <CloseSessionPage
                   currentUser={currentUser}
                   activeSession={activeSession}
-                  transactions={transactions}
+                  transactions={activeTransactions}
                   onCloseSession={handleCloseSession}
                   onStartNewSession={handleStartNewSession}
                   onLogout={handleLogout}
                   onNavigateToForm={isOwner ? undefined : () => setCurrentPage('form')}
+                  onNavigateToHistory={() => setCurrentPage('history')}
                 />
               )}
 
@@ -904,6 +1007,31 @@ function RequireCameraToken({ children }) {
     return <Navigate to="/pair-info" replace />;
   }
   return children;
+}
+
+const CATEGORY_CACHE_KEY = 'esbe_category_cache';
+
+function saveCategoryToCache(id, category) {
+  if (!id || !category) return;
+  try {
+    const raw = localStorage.getItem(CATEGORY_CACHE_KEY);
+    const map = raw ? JSON.parse(raw) : {};
+    map[String(id)] = category;
+    localStorage.setItem(CATEGORY_CACHE_KEY, JSON.stringify(map));
+  } catch {
+    // Abaikan bila storage penuh
+  }
+}
+
+function getCategoryFromCache(id) {
+  if (!id) return '';
+  try {
+    const raw = localStorage.getItem(CATEGORY_CACHE_KEY);
+    const map = raw ? JSON.parse(raw) : {};
+    return map[String(id)] || '';
+  } catch {
+    return '';
+  }
 }
 
 export default function App() {

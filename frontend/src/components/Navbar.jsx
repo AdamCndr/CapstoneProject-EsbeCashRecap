@@ -69,11 +69,11 @@ const BTN_BASE = `background-color 250ms ${CURVE_OUT}, color 250ms ${CURVE_OUT},
 
 const ALL_NAV = [
   { key: 'dashboard', label: 'Dashboard', Icon: LayoutDashboard, roles: ['Karyawan', 'Pemilik'] },
-  { key: 'form', label: 'Catat pendapatan', Icon: PenLine, roles: ['Karyawan'] },
-  { key: 'ocr', label: 'Konfirmasi OCR', Icon: ScanText, roles: ['Karyawan'] },
-  { key: 'history', label: 'Riwayat', Icon: History, roles: ['Karyawan', 'Pemilik'] },
+  { key: 'form', label: 'Catat Pendapatan Tunai', Icon: PenLine, roles: ['Karyawan'] },
+  { key: 'ocr', label: 'Catat Pendapatan Non-Tunai', Icon: ScanText, roles: ['Karyawan'] },
   { key: 'close-session', label: 'Tutup sesi', Icon: Lock, roles: ['Karyawan'] },
-  { key: 'users', label: 'Manajemen akun', Icon: UserCog, roles: ['Pemilik'] }
+  { key: 'users', label: 'Manajemen akun', Icon: UserCog, roles: ['Pemilik'] },
+  { key: 'history', label: 'Riwayat', Icon: History, roles: ['Karyawan', 'Pemilik'] }
 ];
 
 // Desktop: semua dimensi tetap kecuali LEBAR -> tidak ada loncatan layout saat toggle.

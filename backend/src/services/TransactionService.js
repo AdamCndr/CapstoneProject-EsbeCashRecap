@@ -403,12 +403,22 @@ class TransactionService {
     const values = [];
     let paramIdx = 0;
 
-    // Karyawan hanya lihat miliknya
+    // Karyawan hanya lihat miliknya & shift aktifnya
     const isEmployee = ['employee', 'operator'].includes(user.role?.toLowerCase());
     if (isEmployee) {
       paramIdx += 1;
       conditions.push(`t.created_by = $${paramIdx}`);
       values.push(user.id);
+
+      const sessionRes = await this._query(
+        `SELECT shift FROM shift_sessions WHERE employee_id = $1 AND ended_at IS NULL ORDER BY started_at DESC LIMIT 1`,
+        [user.id],
+      );
+      if (sessionRes.rowCount > 0 && sessionRes.rows[0].shift) {
+        paramIdx += 1;
+        conditions.push(`LOWER(st.shift_name) = LOWER($${paramIdx})`);
+        values.push(sessionRes.rows[0].shift);
+      }
     }
 
     if (date_from) {
@@ -564,7 +574,7 @@ class TransactionService {
          LEFT JOIN shift_types st ON t.shift_type_id = st.shift_type_id
          LEFT JOIN payment_methods pm ON t.payment_method_id = pm.payment_method_id
          WHERE t.transaction_id = $1
-         FOR UPDATE`,
+         FOR UPDATE OF t`,
         [transactionId],
       );
 
@@ -578,7 +588,11 @@ class TransactionService {
 
       const oldRow = this._normalizeRow(oldResult.rows[0]);
 
-      // Bangun SET clause secara dinamis
+      const isEmployee = ['employee', 'operator'].includes(user.role?.toLowerCase());
+      if (isEmployee && Number(oldRow.created_by) !== Number(user.id)) {
+        await client.query('ROLLBACK');
+        throw new AuthorizationError('Anda tidak berhak mengubah transaksi milik pengguna lain');
+      }
       const setClauses = [];
       const setValues = [];
       let pIdx = 0;
@@ -736,7 +750,7 @@ class TransactionService {
          LEFT JOIN shift_types st ON t.shift_type_id = st.shift_type_id
          LEFT JOIN payment_methods pm ON t.payment_method_id = pm.payment_method_id
          WHERE t.transaction_id = $1
-         FOR UPDATE`,
+         FOR UPDATE OF t`,
         [transactionId],
       );
 
@@ -749,6 +763,12 @@ class TransactionService {
       }
 
       const oldRow = this._normalizeRow(oldResult.rows[0]);
+
+      const isEmployee = ['employee', 'operator'].includes(user.role?.toLowerCase());
+      if (isEmployee && Number(oldRow.created_by) !== Number(user.id)) {
+        await client.query('ROLLBACK');
+        throw new AuthorizationError('Anda tidak berhak menghapus transaksi milik pengguna lain');
+      }
 
       // Audit log dulu sebelum delete (karena ON DELETE CASCADE di audit_logs)
       // Kita simpan snapshot di old_values

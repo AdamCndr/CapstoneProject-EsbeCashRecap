@@ -31,7 +31,7 @@ function calcRemainingSeconds(expiresAt) {
 }
 
 /**
- * Panel Pairing QR di halaman Catat Pendapatan (sisi PC karyawan).
+ * Panel Pairing QR di halaman Catat Pendapatan Non-Tunai pada PC karyawan.
  *
  * Alur data:
  * 1. Jika shift belum aktif (`!isShiftActive`), tidak memanggil API sama sekali.

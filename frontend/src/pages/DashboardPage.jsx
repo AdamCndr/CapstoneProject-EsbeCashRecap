@@ -55,17 +55,17 @@ const rpShort = (n) => {
 // Kolom tabel rincian transaksi: teks untuk filter, nilai untuk sorting.
 const DETAIL_COLUMNS = [
   {
+    key: 'nama',
+    label: 'Nama',
+    text: (t) => t.title || '',
+    noSort: true,
+    noFilter: true,
+  },
+  {
     key: 'waktu',
     label: 'Waktu',
     text: (t) => `${t.time || ''} ${t.id || ''}`,
     sort: (t) => t.time || '',
-  },
-  {
-    key: 'keterangan',
-    label: 'Keterangan',
-    text: (t) => `${t.title || ''} ${t.notes || ''} ${t.referenceId || ''}`,
-    noSort: true, // keterangan sengaja tidak bisa di-sort/filter
-    noFilter: true,
   },
   {
     key: 'kategori',
@@ -86,16 +86,23 @@ const DETAIL_COLUMNS = [
     sort: (t) => (t.paymentMethod || '').toLowerCase(),
   },
   {
-    key: 'bukti',
-    label: 'Bukti',
-    text: (t) => ((t.proofUrl || t.hasProof || t.paymentProofId) ? 'Terlampir' : 'Tanpa nota'),
-    sort: (t) => ((t.proofUrl || t.hasProof || t.paymentProofId) ? 'Terlampir' : 'Tanpa nota'),
+    key: 'keterangan',
+    label: 'Keterangan',
+    text: (t) => `${t.notes || ''} ${t.referenceId || ''}`,
+    noSort: true,
+    noFilter: true,
   },
   {
     key: 'nominal',
     label: 'Nominal',
     text: (t) => `${t.amount ?? ''}`,
     sort: (t) => Number(t.amount || 0) * (t.type === 'pengeluaran' ? -1 : 1),
+  },
+  {
+    key: 'bukti',
+    label: 'Bukti',
+    text: (t) => ((t.proofUrl || t.hasProof || t.paymentProofId) ? 'Terlampir' : 'Tanpa nota'),
+    sort: (t) => ((t.proofUrl || t.hasProof || t.paymentProofId) ? 'Terlampir' : 'Tanpa nota'),
   },
 ];
 
@@ -109,6 +116,8 @@ function CardHeader({ title, hint, right }) {
         {hint && <p className="text-xs sm:text-sm leading-snug text-[var(--text-muted)] mt-1">{hint}</p>}
       </div>
       {right}
+
+
     </div>
   );
 }
@@ -492,6 +501,8 @@ function ShiftSwitch({ value, onChange }) {
           </button>
         );
       })}
+
+
     </div>
   );
 }
@@ -529,6 +540,8 @@ function TxSearch({ value, onChange, label, placeholder }) {
       >
         <X className="h-3.5 w-3.5" aria-hidden="true" />
       </button>
+
+
     </div>
   );
 }
@@ -628,6 +641,8 @@ function ColumnFilterSelect({ label, value, options, onChange, allLabel, ariaLab
           })}
         </ul>
       </FloatingPanel>
+
+
     </div>
   );
 }
@@ -691,6 +706,8 @@ function EmptyNote({ children }) {
   return (
     <div className="py-8 text-center text-sm text-[var(--text-muted)] rounded-xl bg-[var(--surface-muted)]">
       {children}
+
+
     </div>
   );
 }
@@ -742,6 +759,8 @@ function BarRow({ icon: Icon, label, value, pct, color, barStyle, rank, opacity 
           style={{ width: `${Math.max(pct, value > 0 ? 2 : 0)}%`, ...barStyle, background: color, opacity }}
         />
       </div>
+
+
     </div>
   );
 }
@@ -789,8 +808,10 @@ function DonutChart({ rows, total, ready, delay = 0, label = 'Total', size = 144
       </svg>
       <div className="absolute inset-0 grid place-content-center text-center pointer-events-none">
         <span className="text-xs text-[var(--text-muted)]">{activeRow ? activeRow.label : label}</span>
-        <span className="text-lg sm:text-xl font-semibold tabular-nums text-[var(--text-main)] leading-tight">{rpShort(activeRow ? activeRow.val : total)}</span>
+        <span className="text-base sm:text-lg font-semibold tabular-nums text-[var(--text-main)] leading-tight">{rp(activeRow ? activeRow.val : total)}</span>
       </div>
+
+
     </div>
   );
 }
@@ -908,6 +929,8 @@ function MobileTxList({ rows, sort, setSort, columnFilters, setColumnFilters, co
           );
         })}
       </ul>
+
+
     </div>
   );
 }
@@ -925,7 +948,13 @@ export default function DashboardPage({
   const [uncontrolledDate, setUncontrolledDate] = useState(() => new Date().toLocaleDateString('sv-SE'));
   const selectedDate = controlledDate !== undefined ? controlledDate : uncontrolledDate;
   const setSelectedDate = onDateChange || setUncontrolledDate;
-  const [selectedShift, setSelectedShift] = useState('semua'); // 'semua' | 'pagi' | 'siang'
+  const isOwner = currentUser?.role === 'Pemilik';
+  const lockedShift = !isOwner ? (activeSession?.shift || currentUser?.shift || null) : null;
+  const [selectedShift, setSelectedShift] = useState(() => lockedShift || 'semua'); // 'semua' | 'pagi' | 'siang'
+
+  useEffect(() => {
+    if (lockedShift) setSelectedShift(lockedShift);
+  }, [lockedShift]);
   const [localSearch, setLocalSearch] = useState('');
   const [columnFilters, setColumnFilters] = useState({}); // filter per kolom tabel rincian
   const tableRef = useRef(null);
@@ -937,6 +966,7 @@ export default function DashboardPage({
   const [sort, setSort] = useState({ key: null, dir: 'asc' }); // sorting tabel rincian
   const [hoverIdx, setHoverIdx] = useState(null); // titik aktif di grafik arus kas
   const [tableOpen, setTableOpen] = useState(false); // ekspansi tabel data arus kas
+  const [previewProofUrl, setPreviewProofUrl] = useState('');
   const [chartRef, chartW] = useElementWidth();
 
   // Animasi masuk: dua frame agar keadaan tersembunyi sempat ter-paint sebelum transisi
@@ -1019,24 +1049,7 @@ export default function DashboardPage({
   }, [onDate, selectedShift]);
 
   // Transaksi khusus sesi shift yang sedang berlangsung (realtime) untuk tabel Rincian transaksi
-  const activeSessionTransactions = useMemo(() => {
-    if (!activeSession || activeSession.ended_at) return [];
-    const sessionShift = String(activeSession.shift || '').toLowerCase();
-    const sessionDate = activeSession.trx_date;
-    const startedMs = activeSession.started_at ? new Date(activeSession.started_at).getTime() : NaN;
-
-    return transactions.filter((t) => {
-      const trxShift = String(t.shift || '').toLowerCase();
-      if (sessionShift && trxShift !== sessionShift) return false;
-      if (Number.isFinite(startedMs) && t.createdAt) {
-        const createdMs = new Date(t.createdAt).getTime();
-        if (Number.isFinite(createdMs)) {
-          return createdMs >= startedMs;
-        }
-      }
-      return !sessionDate || t.date === sessionDate;
-    });
-  }, [transactions, activeSession]);
+  const activeSessionTransactions = useMemo(() => filtered, [filtered]);
 
   // Transaksi terfilter pencarian untuk tabel Rincian transaksi (khusus sesi aktif)
   const tableData = useMemo(() => {
@@ -1086,7 +1099,14 @@ export default function DashboardPage({
       )
       : tableData;
 
-    if (!sort.key) return rows;
+    if (!sort.key) {
+      return [...rows].sort((a, b) => {
+        const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+        const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+        if (tb !== ta) return tb - ta;
+        return String(b.id || '').localeCompare(String(a.id || ''), undefined, { numeric: true });
+      });
+    }
     const col = DETAIL_COLUMNS.find((c) => c.key === sort.key);
     if (!col || col.noSort || typeof col.sort !== 'function') return rows;
 
@@ -1160,19 +1180,17 @@ export default function DashboardPage({
     () => masuk.filter((x) => (x.paymentMethod || '').toLowerCase() === 'tunai').reduce((s, x) => s + Number(x.amount || 0), 0),
     [masuk]
   );
-  const localQrisVal = useMemo(
-    () => masuk.filter((x) => (x.paymentMethod || '').toLowerCase() === 'qris').reduce((s, x) => s + Number(x.amount || 0), 0),
-    [masuk]
-  );
-  const localTransferVal = useMemo(
-    () => masuk.filter((x) => (x.paymentMethod || '').toLowerCase() === 'transfer').reduce((s, x) => s + Number(x.amount || 0), 0),
+  const localNonTunaiVal = useMemo(
+    () => masuk.filter((x) => (x.paymentMethod || 'tunai').toLowerCase() !== 'tunai').reduce((s, x) => s + Number(x.amount || 0), 0),
     [masuk]
   );
   const tunaiVal = useBackendSummary ? Number(dashboardSummary.per_metode?.tunai?.pemasukan ?? localTunaiVal) : localTunaiVal;
-  const qrisVal = useBackendSummary ? Number(dashboardSummary.per_metode?.qris?.pemasukan ?? localQrisVal) : localQrisVal;
-  const transferVal = useBackendSummary ? Number(dashboardSummary.per_metode?.transfer?.pemasukan ?? localTransferVal) : localTransferVal;
+  const qrisVal = useBackendSummary ? Number(dashboardSummary.per_metode?.qris?.pemasukan ?? 0) : 0;
+  const transferVal = useBackendSummary ? Number(dashboardSummary.per_metode?.transfer?.pemasukan ?? 0) : 0;
 
-  const nonTunaiVal = qrisVal + transferVal + (useBackendSummary ? Number(dashboardSummary.per_metode?.['non-tunai']?.pemasukan ?? 0) : 0);
+  const nonTunaiVal = useBackendSummary
+    ? Number(dashboardSummary.per_metode?.nontunai?.pemasukan ?? dashboardSummary.per_metode?.['non-tunai']?.pemasukan ?? (qrisVal + transferVal))
+    : localNonTunaiVal;
 
   const pctTunai = totalMasuk > 0 ? Math.round((tunaiVal / totalMasuk) * 100) : 0;
   const pctNonTunai = totalMasuk > 0 ? 100 - pctTunai : 0;
@@ -1304,10 +1322,10 @@ export default function DashboardPage({
       timeLabels.push({ x, time: t.time || `T${i + 1}` });
     });
 
-    const maxVal = Math.max(incAcc, expAcc, 800000);
-    const scaleMax = Math.ceil(maxVal / 200000) * 200; // in thousands K
+    const rawMax = Math.max(incAcc, expAcc);
+    const scaleMax = rawMax > 0 ? rawMax : 1000;
 
-    const mapY = (v) => y1 - (v / (scaleMax * 1000)) * (y1 - y0);
+    const mapY = (v) => y1 - (v / scaleMax) * (y1 - y0);
 
     const pi = ptsInc.map((p) => [p.x, mapY(p.v)]);
     const pe = ptsExp.map((p) => [p.x, mapY(p.v)]);
@@ -1383,7 +1401,13 @@ export default function DashboardPage({
 
             <div className="mt-auto flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end" style={reveal(1, 10)}>
               <DateField value={selectedDate} onChange={setSelectedDate} />
-              <ShiftSwitch value={selectedShift} onChange={setSelectedShift} />
+              {!lockedShift ? (
+                <ShiftSwitch value={selectedShift} onChange={setSelectedShift} />
+              ) : (
+                <div className="inline-flex min-h-12 sm:min-h-14 items-center rounded-2xl border border-[var(--glass-border)] bg-[var(--glass-subtle)] px-4 text-sm font-semibold text-[var(--text-inverse)] backdrop-blur-xl">
+                  Shift {lockedShift === 'pagi' ? 'Pagi' : 'Siang'}
+                </div>
+              )}
             </div>
           </div>
 
@@ -1577,7 +1601,7 @@ export default function DashboardPage({
 
                     {/* Gridlines (putus-putus) & label sumbu Y */}
                     {[0, 0.25, 0.5, 0.75, 1].map((f, i) => {
-                      const v = Math.round(scaleMax * f) * 1000;
+                      const v = Math.round(scaleMax * f);
                       const yPos = mapY(v);
                       return (
                         <g key={i}>
@@ -1778,7 +1802,7 @@ export default function DashboardPage({
       </section>
 
       {/* ROW B: PEMASUKAN PER METODE, PENGELUARAN PER KATEGORI, PERBANDINGAN SHIFT */}
-      <section className="grid grid-cols-1 gap-3 sm:gap-5 md:grid-cols-2 xl:grid-cols-3">
+      <section className="grid grid-cols-1 gap-3 sm:gap-5 md:grid-cols-2">
         <div className="card flex flex-col" style={reveal(7)}>
           <CardHeader
             title="Pemasukan per metode"
@@ -1831,7 +1855,7 @@ export default function DashboardPage({
         </div>
 
         <div className="card flex flex-col" style={reveal(8)}>
-          <CardHeader title="Pengeluaran per kategori" hint="Uang keluar untuk apa" />
+          <CardHeader title="Pengeluaran" hint="Uang keluar untuk apa" />
           {totalKeluar === 0 ? (
             <EmptyNote>Belum ada pengeluaran.</EmptyNote>
           ) : (
@@ -1862,76 +1886,6 @@ export default function DashboardPage({
             </div>
           )}
         </div>
-
-        <div className="card flex flex-col md:col-span-2 xl:col-span-1" style={reveal(9)}>
-          <CardHeader title="Perbandingan shift" hint="Pagi vs siang pada tanggal ini" />
-          <div className="flex-1 flex flex-col justify-between gap-5">
-            {shiftRows.map((s, si) => {
-              const bersih = s.masuk - s.keluar;
-              return (
-                <div key={s.key} className={si > 0 ? 'pt-5 border-t border-[var(--border-subtle)]' : ''}>
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    aria-pressed={selectedShift === s.key}
-                    aria-label={`Filter dashboard ke shift ${s.label}`}
-                    onClick={() => setSelectedShift(selectedShift === s.key ? 'semua' : s.key)}
-                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelectedShift(selectedShift === s.key ? 'semua' : s.key); } }}
-                    className={`-mx-2 sm:-mx-3 cursor-pointer rounded-xl px-2 sm:px-3 py-2.5 outline-none transition-all duration-200 hover:bg-[var(--surface-muted)] focus-visible:ring-2 focus-visible:ring-[color:var(--royal-300)] active:scale-[0.99] motion-reduce:transition-none ${selectedShift === s.key ? 'bg-[var(--surface-muted)] ring-1 ring-[color:var(--royal-300)]' : ''
-                      } ${selectedShift !== 'semua' && selectedShift !== s.key ? 'opacity-60' : ''}`}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                      <span className="flex items-center gap-2 text-[13px] sm:text-sm text-[var(--text-main)]">
-                        <i className="inline-block w-2.5 h-2.5 rounded-full" style={{ background: s.color }} />
-                        <b className="font-semibold">{s.label}</b>
-                        <span className="text-xs text-[var(--text-muted)]">{s.range}</span>
-                      </span>
-                      <span className="text-right">
-                        <span className="block text-xs text-[var(--text-muted)] leading-none mb-1">Kas bersih</span>
-                        <span className={`text-[13px] sm:text-sm font-semibold tabular-nums ${bersih < 0 ? 'text-[var(--cash-out)]' : 'text-[var(--cash-in)]'}`}>
-                          {bersih < 0 ? '−' : ''}
-                          {rp(bersih)}
-                        </span>
-                      </span>
-                    </div>
-                    <div className="mt-3 space-y-2">
-                      {[
-                        { k: 'Masuk', v: s.masuk, c: 'var(--royal-600)' },
-                        { k: 'Keluar', v: s.keluar, c: 'var(--cash-out)' }
-                      ].map((b) => {
-                        const ratioPct = Math.round((b.v / maxShiftVal) * 100);
-                        return (
-                          <div
-                            key={b.k}
-                            onMouseEnter={() => setHoverBar(`${s.key}-${b.k}`)}
-                            onMouseLeave={() => setHoverBar(null)}
-                            className="flex items-center gap-3 text-xs text-[var(--text-muted)]"
-                          >
-                            <span className="w-10 sm:w-12 shrink-0">{b.k}</span>
-                            <div
-                              className={`flex-1 h-2 rounded-full bg-[var(--surface-muted)] overflow-hidden transition-transform duration-200 ${hoverBar === `${s.key}-${b.k}` ? 'scale-y-150' : ''}`}
-                              role="progressbar"
-                              aria-valuenow={ratioPct}
-                              aria-valuemin={0}
-                              aria-valuemax={100}
-                              aria-label={`Shift ${s.label} ${b.k}: ${rp(b.v)}`}
-                            >
-                              <div
-                                className="h-full rounded-full"
-                                style={{ ...grow(ratioPct, 9, b.v > 0), background: b.c }}
-                              />
-                            </div>
-                            <span className={`w-24 text-right tabular-nums text-[var(--text-main)] transition-all duration-200 ${hoverBar === `${s.key}-${b.k}` ? 'font-semibold' : ''}`}>{rp(b.v)}</span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
       </section>
 
       {/* TRANSACTIONS SECTION */}
@@ -1951,16 +1905,6 @@ export default function DashboardPage({
                 label="Cari transaksi"
                 placeholder="Cari transaksi, kategori, metode..."
               />
-              {onNavigate && (
-                <button
-                  type="button"
-                  onClick={() => onNavigate('history')}
-                  className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] px-3 text-xs font-semibold text-[var(--royal-700)] transition-colors hover:bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--royal-300)]"
-                >
-                  <History className="h-3.5 w-3.5" aria-hidden="true" />
-                  Shift sebelumnya
-                </button>
-              )}
             </div>
           }
         />
@@ -2039,7 +1983,7 @@ export default function DashboardPage({
                           key={col.key}
                           scope="col"
                           aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}
-                          className={`py-2.5 font-normal ${col.key === 'nominal' ? 'text-right' : ''}`}
+                          className={`py-2.5 pr-3 font-normal ${col.key === 'nominal' ? 'text-right' : col.key === 'bukti' ? 'text-center px-3' : ''}`}
                         >
                           <button
                             type="button"
@@ -2058,22 +2002,6 @@ export default function DashboardPage({
                       );
                     })}
                   </tr>
-                  <tr className="text-xs">
-                    {DETAIL_COLUMNS.map((col) => (
-                      <th key={col.key} scope="col" className="pb-2 pr-3 font-normal">
-                        {col.noFilter ? null : (
-                          <ColumnFilterSelect
-                            label={col.label}
-                            value={columnFilters[col.key] || ''}
-                            options={columnOptions[col.key] || []}
-                            onChange={(value) =>
-                              setColumnFilters((prev) => ({ ...prev, [col.key]: value }))
-                            }
-                          />
-                        )}
-                      </th>
-                    ))}
-                  </tr>
                 </thead>
                 <tbody id="rows">
                   {detailData.map((x) => {
@@ -2087,19 +2015,16 @@ export default function DashboardPage({
                         className="grid-l hover:bg-[var(--royal-50)] transition-colors duration-700"
                         style={flashId === x.id ? { background: 'color-mix(in srgb, var(--amber-500) 20%, transparent)' } : undefined}
                       >
-                        <td className="py-3 whitespace-nowrap">
+                        <td className="py-3 pr-3 font-medium text-[var(--text-main)]">
+                          {isExp ? '-' : (x.title || '-')}
+                        </td>
+                        <td className="py-3 pr-3 whitespace-nowrap">
                           <div className={`font-medium ${isExp ? 'text-[var(--cash-out)]' : 'text-[var(--text-main)]'}`}>
                             {x.time || '-'} WIB
                           </div>
                           <div className="text-xs text-[var(--text-muted)]">{x.id}</div>
                         </td>
-                        <td className="pr-3">
-                          <div className="font-medium text-[var(--text-main)]">{x.title}</div>
-                          <div className={`text-xs ${isExp ? 'text-[var(--cash-out)]' : 'text-[var(--text-muted)]'}`}>
-                            {x.notes || x.referenceId || '-'}
-                          </div>
-                        </td>
-                        <td className="whitespace-nowrap">
+                        <td className="pr-3 whitespace-nowrap">
                           <span
                             className={`rounded-lg px-2.5 py-1 text-xs ${isExp
                               ? 'bg-[var(--cash-out-light)] text-[var(--amber-700)]'
@@ -2109,35 +2034,76 @@ export default function DashboardPage({
                             {x.category || (isExp ? 'Pengeluaran' : 'Umum')}
                           </span>
                         </td>
-                        <td className="whitespace-nowrap text-xs text-[var(--text-main)] capitalize">
+                        <td className="pr-3 whitespace-nowrap text-xs text-[var(--text-main)] capitalize">
                           <i
                             className="inline-block w-2 h-2 rounded-full mr-1.5"
                             style={{ background: shiftColor }}
                           />
                           {x.shift}
                         </td>
-                        <td className="whitespace-nowrap text-xs text-[var(--text-main)] capitalize">
+                        <td className="pr-3 whitespace-nowrap text-xs text-[var(--text-main)] capitalize">
                           <MethodIcon className="inline w-3.5 h-3.5 mr-1 -mt-0.5 text-[var(--royal-600)]" />
                           {x.paymentMethod}
                         </td>
-                        <td className={`whitespace-nowrap text-xs ${(x.proofUrl || x.hasProof || x.paymentProofId) ? 'text-[var(--cash-in)]' : 'text-[var(--text-muted)]'}`}>
-                          {(x.proofUrl || x.hasProof || x.paymentProofId) ? 'Terlampir' : 'Tanpa nota'}
+                        <td className={`pr-3 text-xs ${isExp ? 'text-[var(--cash-out)]' : 'text-[var(--text-muted)]'}`}>
+                          {x.notes || x.referenceId || '-'}
                         </td>
                         <td
-                          className={`text-right font-semibold whitespace-nowrap tabular-nums ${isExp ? 'text-[var(--cash-out)]' : 'text-[var(--text-main)]'
+                          className={`pr-3 text-right font-semibold whitespace-nowrap tabular-nums ${isExp ? 'text-[var(--cash-out)]' : 'text-[var(--text-main)]'
                             }`}
                         >
                           {isExp ? '−' : '+'} {rp(x.amount)}
+                        </td>
+                        <td className="whitespace-nowrap text-xs text-center">
+                          {(x.paymentMethod || 'tunai').toLowerCase() !== 'tunai' && x.proofUrl ? (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewProofUrl(x.proofUrl)}
+                              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--border-default)] bg-[var(--surface-card)] px-2.5 py-1 text-xs font-medium text-[var(--royal-600)] hover:bg-[var(--royal-50)]"
+                            >
+                              Lihat
+                            </button>
+                          ) : (x.paymentMethod || 'tunai').toLowerCase() !== 'tunai' && (x.hasProof || x.paymentProofId) ? (
+                            <span className="font-medium text-[var(--cash-in)]">Terlampir</span>
+                          ) : (
+                            <span className="text-[var(--text-muted)]">Tanpa nota</span>
+                          )}
                         </td>
                       </tr>
                     );
                   })}
                 </tbody>
               </table>
+              {previewProofUrl && (
+                <div
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="Pratinjau bukti transaksi"
+                  onClick={() => setPreviewProofUrl('')}
+                  className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setPreviewProofUrl('')}
+                    aria-label="Tutup pratinjau"
+                    className="absolute top-4 right-4 flex h-10 w-10 cursor-pointer items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
+                  >
+                    <X className="h-5 w-5" aria-hidden="true" />
+                  </button>
+                  <img
+                    src={previewProofUrl}
+                    alt="Bukti transaksi"
+                    onClick={(e) => e.stopPropagation()}
+                    className="max-h-[88vh] max-w-[92vw] rounded-2xl bg-[var(--surface-card)] object-contain shadow-2xl"
+                  />
+                </div>
+              )}
             </div>
           </>
         )}
       </section>
+
+
     </div>
   );
 }

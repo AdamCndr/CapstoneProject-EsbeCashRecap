@@ -48,11 +48,11 @@ export function createTransactionsRouter({
   // GET /transactions/:id — butuh JWT
   router.get('/:id', authenticate, handler.getTransactionByIdHandler);
 
-  // PATCH /transactions/:id — butuh JWT + role owner
-  router.patch('/:id', authenticate, requireRole('owner'), handler.patchTransactionHandler);
+  // PATCH /transactions/:id — butuh JWT (owner atau pembuat transaksi)
+  router.patch('/:id', authenticate, requireRole('owner', 'employee', 'operator'), handler.patchTransactionHandler);
 
-  // DELETE /transactions/:id — butuh JWT + role owner
-  router.delete('/:id', authenticate, requireRole('owner'), handler.deleteTransactionHandler);
+  // DELETE /transactions/:id — butuh JWT (owner atau pembuat transaksi)
+  router.delete('/:id', authenticate, requireRole('owner', 'employee', 'operator'), handler.deleteTransactionHandler);
 
   return router;
 }

@@ -103,7 +103,12 @@ export async function extractTransactionProofRequest(file, { shift, paymentMetho
 // Mapping kategori default sesuai seed backend (backend/database/seed.sql)
 export const CATEGORY_ID_BY_NAME = {
   'Jasa Fotokopi': 1,
+  'Fotocopy ( print hitam putih)': 1,
+  'Print Warna': 1,
+  jilid: 1,
   'Percetakan & ATK': 2,
+  ATK: 2,
+  Materai: 2,
   Perlengkapan: 3,
   Maintenance: 4,
   'Lain-lain': 5,
