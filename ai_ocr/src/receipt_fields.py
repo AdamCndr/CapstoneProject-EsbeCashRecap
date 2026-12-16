@@ -19,10 +19,18 @@ REFERENCE_LABEL = re.compile(
     r"(?:referensi|ref(?:erence)?)(?:\s+(?:no\.?|number))?)(?=$|[^a-z])\s*[:#=]?\s*(.*)$",
     re.IGNORECASE,
 )
+TRANSFER_SUCCESS = re.compile(r"transfer\s*(?:successful|berhasil)\b", re.IGNORECASE)
+BENEFICIARY_LABEL = re.compile(r"(?:beneficiary\s*name|nama\s*penerima)\b", re.IGNORECASE)
 PAID_TO_HEADING = re.compile(r"^(?i:successfully\s*paid\s*to)(?=\s|[A-Z0-9]|$)")
-RUPIAH_PREFIX = re.compile(r"^(?:rp\.?|idr)\s*\d", re.IGNORECASE)
+RUPIAH_PREFIX = re.compile(r"^(?:rp\.?|idr)\s*(?:[-:]\s*)?\d", re.IGNORECASE)
 RUPIAH = re.compile(
-    r"(?:(?:rp\.?|idr)\s*)?([0-9]{1,3}(?:[., ][0-9]{3})+|[0-9]+)(?:\s*[.,]\s*(?:00|-))?",
+    r"(?:(?:rp\.?|idr)\s*(?:[-:]\s*)?)?([0-9]{1,3}(?:[., ][0-9]{3})+|[0-9]+)"
+    r"(?:\s*[.,]\s*(?:00|-))?",
+    re.IGNORECASE,
+)
+CURRENCY_AMOUNT = re.compile(
+    r"(?:rp\.?|idr)\s*(?:[-:]\s*)?([0-9]{1,3}(?:[., ][0-9]{3})+|[0-9]+)"
+    r"(?:\s*[.,]\s*(?:00|-))?",
     re.IGNORECASE,
 )
 DATE_AND_TIME = re.compile(
@@ -58,6 +66,32 @@ def rupiah_values(values):
     return amounts
 
 
+def transfer_summary_amount(lines):
+    for index, line in enumerate(lines):
+        transfer = TRANSFER_SUCCESS.search(line)
+        if not transfer:
+            continue
+
+        summary = [line[transfer.end() :]]
+        for summary_line in lines[index + 1 :]:
+            beneficiary = BENEFICIARY_LABEL.search(summary_line)
+            if beneficiary:
+                summary.append(summary_line[: beneficiary.start()])
+                return prefixed_amount_values(" ".join(summary))
+            summary.append(summary_line)
+        return set()
+    return set()
+
+
+def prefixed_amount_values(text):
+    amounts = set()
+    for match in CURRENCY_AMOUNT.finditer(text):
+        amount = int(re.sub(r"[., ]", "", match[1]))
+        if 0 < amount < 10**13:
+            amounts.add(amount)
+    return amounts
+
+
 def read_transaction_time(text):
     match = DATE_AND_TIME.search(text)
     if not match:
@@ -84,6 +118,8 @@ def read_receipt(lines):
     amounts = rupiah_values(labeled_values(lines, TOTAL_LABEL))
     if not amounts:
         amounts = rupiah_values(labeled_values(lines, AMOUNT_LABEL))
+    if not amounts:
+        amounts = transfer_summary_amount(lines)
     if not amounts:
         # Ringkasan GoPay menaruh nominal tepat sebelum tulisan "Successfully paid to".
         amounts = rupiah_values(

@@ -259,18 +259,42 @@ def parse_receipt_text(raw_text: str) -> Dict[str, Any]:
     }
 
 
+def extract_rapidocr_items(ocr_result: Any) -> Tuple[List[str], Optional[List[Any]], List[float]]:
+    """Menormalisasi output rapidocr (v2+ object) maupun rapidocr_onnxruntime (tuple list)."""
+    if ocr_result is None:
+        return [], None, []
+
+    # Format rapidocr >= 2.0 (objek dengan atribut .txts, .boxes, .scores)
+    if hasattr(ocr_result, "txts"):
+        txts = [str(t) for t in (ocr_result.txts or [])]
+        boxes = list(ocr_result.boxes) if getattr(ocr_result, "boxes", None) is not None else None
+        raw_scores = getattr(ocr_result, "scores", None)
+        scores = [float(s) for s in raw_scores] if raw_scores is not None else []
+        return txts, boxes, scores
+
+    # Format rapidocr_onnxruntime (tuple (results, elapse) atau list of [box, text, score])
+    items = ocr_result[0] if isinstance(ocr_result, tuple) and len(ocr_result) >= 1 else ocr_result
+    if not items:
+        return [], None, []
+
+    txts: List[str] = []
+    boxes: List[Any] = []
+    scores: List[float] = []
+    for entry in items:
+        if not isinstance(entry, (list, tuple)) or len(entry) < 2:
+            continue
+        boxes.append(entry[0])
+        txts.append(str(entry[1]))
+        if len(entry) >= 3 and entry[2] is not None:
+            try:
+                scores.append(float(entry[2]))
+            except (TypeError, ValueError):
+                pass
+    return txts, (boxes if len(boxes) == len(txts) else None), scores
+
+
 def parse_rapidocr_result(ocr_result: Any) -> Tuple[Dict[str, Any], str]:
     """Mem-parsing objek hasil RapidOCR menggunakan pengelompokan baris berbasis koordinat box."""
-    txts = ocr_result.txts if (ocr_result and hasattr(ocr_result, "txts") and ocr_result.txts) else []
-    boxes = getattr(ocr_result, "boxes", None) if ocr_result else None
-    grouped_text = group_lines_from_rapidocr(txts, boxes)
-    return parse_receipt_text(grouped_text), grouped_text
-
-
-
-def parse_rapidocr_result(ocr_result: Any) -> Tuple[Dict[str, Any], str]:
-    """Mem-parsing objek hasil RapidOCR menggunakan pengelompokan baris berbasis koordinat box."""
-    txts = ocr_result.txts if (ocr_result and hasattr(ocr_result, "txts") and ocr_result.txts) else []
-    boxes = getattr(ocr_result, "boxes", None) if ocr_result else None
+    txts, boxes, _ = extract_rapidocr_items(ocr_result)
     grouped_text = group_lines_from_rapidocr(txts, boxes)
     return parse_receipt_text(grouped_text), grouped_text

@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: esbe-ai-extractor
+    runtime: docker
+    dockerfilePath: ./ai_ocr/Dockerfile
+    dockerContext: .
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: ENV
+        value: production
+      - key: AI_SERVICE_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: ENABLE_LLM_FALLBACK
+        value: "true"
+      - key: OCR_CONFIDENCE_THRESHOLD
+        value: "0.7"
+      - key: LLM_TIMEOUT_SEC
+        value: "20"

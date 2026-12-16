@@ -102,99 +102,99 @@
         "model": "Baseline_Regex",
         "cv_accuracy_mean": NaN,
         "cv_accuracy_std": NaN,
-        "test_accuracy": 71.67,
-        "test_macro_f1": 61.4,
-        "test_weighted_f1": 75.21,
+        "test_accuracy": 55.0,
+        "test_macro_f1": 50.87,
+        "test_weighted_f1": 61.01,
         "train_time_s": 0.0,
-        "infer_ms_per_receipt": 0.123,
+        "infer_ms_per_receipt": 0.197,
         "cv_folds": NaN
       },
       {
         "model": "LogisticRegression",
-        "cv_accuracy_mean": 97.9,
-        "cv_accuracy_std": 1.39,
+        "cv_accuracy_mean": 98.31,
+        "cv_accuracy_std": 2.08,
         "test_accuracy": 96.67,
         "test_macro_f1": 95.71,
         "test_weighted_f1": 96.69,
-        "train_time_s": 0.274,
-        "infer_ms_per_receipt": 0.407,
+        "train_time_s": 0.267,
+        "infer_ms_per_receipt": 0.676,
         "cv_folds": 4.0
       },
       {
         "model": "LinearSVC",
         "cv_accuracy_mean": 97.9,
-        "cv_accuracy_std": 1.39,
+        "cv_accuracy_std": 2.19,
         "test_accuracy": 96.67,
         "test_macro_f1": 95.71,
         "test_weighted_f1": 96.69,
-        "train_time_s": 0.209,
-        "infer_ms_per_receipt": 0.401,
+        "train_time_s": 0.241,
+        "infer_ms_per_receipt": 0.455,
         "cv_folds": 4.0
       },
       {
         "model": "RandomForest",
         "cv_accuracy_mean": 96.63,
         "cv_accuracy_std": 2.08,
-        "test_accuracy": 95.0,
-        "test_macro_f1": 94.8,
-        "test_weighted_f1": 95.11,
-        "train_time_s": 0.767,
-        "infer_ms_per_receipt": 1.974,
+        "test_accuracy": 93.33,
+        "test_macro_f1": 91.25,
+        "test_weighted_f1": 93.17,
+        "train_time_s": 1.024,
+        "infer_ms_per_receipt": 1.778,
         "cv_folds": 4.0
       },
       {
         "model": "MLP_NeuralNet",
-        "cv_accuracy_mean": 97.48,
-        "cv_accuracy_std": 0.84,
+        "cv_accuracy_mean": 97.06,
+        "cv_accuracy_std": 1.41,
         "test_accuracy": 96.67,
         "test_macro_f1": 95.71,
         "test_weighted_f1": 96.69,
-        "train_time_s": 15.85,
-        "infer_ms_per_receipt": 0.441,
+        "train_time_s": 21.128,
+        "infer_ms_per_receipt": 0.702,
         "cv_folds": 4.0
       }
     ]
   },
   "task_2_nominal_ranker": {
     "meta": {
-      "total_receipts_with_candidates": 298,
-      "train_candidates": 766,
-      "test_candidates": 227,
-      "test_receipts": 60,
-      "best_model": "LogisticRegression"
+      "total_receipts_with_candidates": 288,
+      "train_candidates": 537,
+      "test_candidates": 124,
+      "test_receipts": 58,
+      "best_model": "MLP_NeuralNet"
     },
     "comparison": [
       {
         "model": "Baseline_Regex",
-        "gkf5_oof_top1_acc": 98.99,
-        "test_top1_accuracy": 100.0,
+        "gkf5_oof_top1_acc": 96.88,
+        "test_top1_accuracy": 96.55,
         "test_candidate_f1": NaN,
         "train_time_s": 0.0,
-        "infer_ms_per_receipt": 0.096
+        "infer_ms_per_receipt": 0.114
       },
       {
         "model": "LogisticRegression",
-        "gkf5_oof_top1_acc": 98.99,
-        "test_top1_accuracy": 100.0,
-        "test_candidate_f1": 100.0,
-        "train_time_s": 0.009,
-        "infer_ms_per_receipt": 0.018
+        "gkf5_oof_top1_acc": 96.88,
+        "test_top1_accuracy": 96.55,
+        "test_candidate_f1": 96.39,
+        "train_time_s": 0.011,
+        "infer_ms_per_receipt": 0.038
       },
       {
         "model": "RandomForest",
-        "gkf5_oof_top1_acc": 98.99,
-        "test_top1_accuracy": 100.0,
-        "test_candidate_f1": 100.0,
-        "train_time_s": 0.566,
-        "infer_ms_per_receipt": 2.437
+        "gkf5_oof_top1_acc": 96.88,
+        "test_top1_accuracy": 96.55,
+        "test_candidate_f1": 96.39,
+        "train_time_s": 0.663,
+        "infer_ms_per_receipt": 2.257
       },
       {
         "model": "MLP_NeuralNet",
-        "gkf5_oof_top1_acc": 98.99,
-        "test_top1_accuracy": 100.0,
-        "test_candidate_f1": 100.0,
-        "train_time_s": 0.348,
-        "infer_ms_per_receipt": 0.017
+        "gkf5_oof_top1_acc": 96.88,
+        "test_top1_accuracy": 96.55,
+        "test_candidate_f1": 98.16,
+        "train_time_s": 0.327,
+        "infer_ms_per_receipt": 0.023
       }
     ]
   }

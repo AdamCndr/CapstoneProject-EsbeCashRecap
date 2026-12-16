@@ -2,7 +2,10 @@ import math
 import re
 from typing import Any, Dict, List
 
-from receipt_parser import clean_nominal, without_fee_amounts
+try:
+    from .receipt_parser import clean_nominal, without_fee_amounts
+except ImportError:
+    from receipt_parser import clean_nominal, without_fee_amounts
 
 # Karakter noise yang sering muncul di status bar HP hasil OCR (ikon sinyal/baterai/huruf asing)
 _NON_ASCII_NOISE_RE = re.compile(r"[^\x20-\x7E·\n]")
