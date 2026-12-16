@@ -81,7 +81,7 @@ AI Extraction Service (FastAPI — ai_ocr/)
 
 > **Catatan Pengumpulan ASAH 2026:** Unggah file `ai_ocr/models/nominal_ranker.joblib` dan `ai_ocr/models/sumber_classifier.joblib` ke Google Drive dan berikan akses **Viewer** ke `capstone@student.devacademy.id`.
 
-- **Link Google Drive Model (`.joblib`):** `[ISI_LINK_GOOGLE_DRIVE_MODEL_DI_SINI]`
+- **Link Google Drive Model (`.joblib`):** `https://drive.google.com/drive/folders/1-lrcdw9Wcmq7JJsQ3ULpyIrwwB5TZ39J?usp=drive_link`
 
 ---
 
