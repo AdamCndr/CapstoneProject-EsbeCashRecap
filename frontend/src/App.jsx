@@ -1,5 +1,6 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
+import { Bell, CheckCircle2, X } from 'lucide-react';
 import './App.css';
 import './components/Scrollbar.css';
 import { INITIAL_MOCK_TRANSACTIONS } from './data/mockData';
@@ -39,6 +40,8 @@ import {
   getActiveSessionRequest,
   startSessionRequest,
   closeSessionRequest,
+  fetchOwnerNotificationsRequest,
+  markOwnerNotificationsReadRequest,
 } from './services/api';
 import { getCameraToken, getRecentCaptures } from './services/pairingApi';
 
@@ -229,6 +232,8 @@ function MainApp() {
       return [];
     }
   });
+  const [ownerNotifications, setOwnerNotifications] = useState([]);
+  const [notifOpen, setNotifOpen] = useState(false);
 
   const isOwner = currentUser?.role === 'Pemilik';
 
@@ -290,14 +295,45 @@ function MainApp() {
     }
   }, [currentUser]);
 
+  const loadOwnerNotifications = useCallback(async () => {
+    if (!isOwner || !currentUser) return;
+    if (USE_MOCK || !getStoredToken()) return;
+    try {
+      const res = await fetchOwnerNotificationsRequest();
+      const list = res?.data?.notifications ?? [];
+      setOwnerNotifications(list);
+    } catch {
+      // Abaikan error sementara saat polling notifikasi
+    }
+  }, [isOwner, currentUser]);
+
+  const handleMarkNotificationsRead = useCallback(async (ids = []) => {
+    setOwnerNotifications((prev) =>
+      prev.map((n) => (ids.length === 0 || ids.includes(n.id) ? { ...n, is_read: true } : n)),
+    );
+    if (!USE_MOCK && getStoredToken()) {
+      try {
+        await markOwnerNotificationsReadRequest(ids);
+      } catch {
+        // Abaikan jika gagal sinkronisasi sementara
+      }
+    }
+  }, []);
+
+  const unreadNotifications = useMemo(
+    () => ownerNotifications.filter((n) => !n.is_read),
+    [ownerNotifications],
+  );
+
   // Polling realtime untuk transaksi, ringkasan dashboard, dan sesi shift aktif
   const pollRealtimeDashboard = useCallback(async () => {
     await Promise.all([
       loadTransactions(),
       loadDashboardSummary(),
       loadActiveSession(),
+      loadOwnerNotifications(),
     ]);
-  }, [loadTransactions, loadDashboardSummary, loadActiveSession]);
+  }, [loadTransactions, loadDashboardSummary, loadActiveSession, loadOwnerNotifications]);
 
   usePolling(pollRealtimeDashboard, 3000, {
     enabled: Boolean(currentUser && (USE_MOCK || getStoredToken())),
@@ -850,8 +886,58 @@ function MainApp() {
               onAddTransaction={() => setCurrentPage('form')}
               ownerStats={ownerStats}
               onExportCSV={handleExportCSV}
+              unreadCount={isOwner ? unreadNotifications.length : 0}
+              onNotificationsClick={() => {
+                if (isOwner) setNotifOpen((prev) => !prev);
+              }}
               className="-mt-3 mb-4 lg:-mt-6 lg:mb-6"
             />
+
+            {/* NOTIFIKASI TUTUP SESI UNTUK OWNER */}
+            {isOwner && unreadNotifications.length > 0 && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[color:var(--royal-200)] bg-[var(--royal-50)] px-4 py-3 text-sm text-[var(--text-main)] shadow-sm"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--royal-600)] text-[var(--text-inverse)]">
+                    <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="font-semibold text-[var(--text-main)]">
+                      {unreadNotifications[0].shift === 'siang' ? 'Shift Siang' : 'Shift Pagi'} ({unreadNotifications[0].trx_date}) telah usai
+                    </p>
+                    <p className="text-xs text-[var(--text-muted)] tabular-nums">
+                      Ditutup oleh {unreadNotifications[0].employee_name || 'Karyawan'} · Pendapatan bersih{' '}
+                      <strong className="font-semibold text-[var(--royal-700)]">
+                        Rp {Number(unreadNotifications[0].net_cash || 0).toLocaleString('id-ID')}
+                      </strong>
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleMarkNotificationsRead([unreadNotifications[0].id]);
+                      navigateToPage('history');
+                    }}
+                    className="cursor-pointer rounded-xl bg-[var(--royal-600)] px-3 py-1.5 text-xs font-semibold text-[var(--text-inverse)] transition hover:bg-[var(--royal-700)]"
+                  >
+                    Lihat Rekap
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleMarkNotificationsRead([unreadNotifications[0].id])}
+                    aria-label="Tutup notifikasi"
+                    className="cursor-pointer rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--surface-card)] hover:text-[var(--text-main)]"
+                  >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* MAIN CONTENT AREA */}
             <main
@@ -984,6 +1070,87 @@ function MainApp() {
                 </div>
               )}
             </main>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL NOTIFIKASI OWNER */}
+      {isOwner && notifOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-start justify-end bg-slate-900/35 p-4 pt-20 backdrop-blur-[1px]"
+          onClick={() => setNotifOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Notifikasi tutup sesi"
+        >
+          <div
+            className="w-full max-w-md overflow-hidden rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)] shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-[var(--border-default)] px-4 py-3">
+              <div className="flex items-center gap-2">
+                <Bell className="h-4 w-4 text-[var(--royal-600)]" aria-hidden="true" />
+                <h2 className="text-sm font-semibold text-[var(--text-main)]">Notifikasi Tutup Sesi</h2>
+              </div>
+              <div className="flex items-center gap-2">
+                {unreadNotifications.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => handleMarkNotificationsRead([])}
+                    className="cursor-pointer text-xs font-medium text-[var(--royal-600)] hover:underline"
+                  >
+                    Tandai dibaca
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setNotifOpen(false)}
+                  aria-label="Tutup panel notifikasi"
+                  className="cursor-pointer rounded-lg p-1 text-[var(--text-muted)] hover:bg-[var(--surface-muted)]"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+            <div className="max-h-96 divide-y divide-[var(--border-default)] overflow-y-auto">
+              {ownerNotifications.length === 0 ? (
+                <p className="px-4 py-8 text-center text-xs text-[var(--text-muted)]">
+                  Belum ada notifikasi tutup sesi dari karyawan.
+                </p>
+              ) : (
+                ownerNotifications.map((n) => (
+                  <div
+                    key={n.id}
+                    className={`flex items-start justify-between gap-3 px-4 py-3 text-xs ${
+                      n.is_read ? 'bg-[var(--surface-card)]' : 'bg-[var(--royal-50)]'
+                    }`}
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="font-semibold text-[var(--text-main)]">
+                        {n.shift === 'siang' ? 'Shift Siang' : 'Shift Pagi'} ({n.trx_date}) telah usai
+                      </p>
+                      <p className="text-[var(--text-muted)]">
+                        Kasir: {n.employee_name || 'Karyawan'} · {n.transaction_count} transaksi
+                      </p>
+                      <p className="font-semibold text-[var(--royal-700)] tabular-nums">
+                        Pendapatan bersih: Rp {Number(n.net_cash || 0).toLocaleString('id-ID')}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!n.is_read) handleMarkNotificationsRead([n.id]);
+                        setNotifOpen(false);
+                        navigateToPage('history');
+                      }}
+                      className="shrink-0 cursor-pointer rounded-lg border border-[color:var(--royal-200)] bg-[var(--surface-card)] px-2.5 py-1 font-medium text-[var(--royal-600)] hover:bg-[var(--royal-50)]"
+                    >
+                      Lihat
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         </div>
       )}

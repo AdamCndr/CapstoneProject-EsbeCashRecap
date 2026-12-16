@@ -69,6 +69,35 @@ export function createSessionsRouter({ service = new SessionService() } = {}) {
     }),
   );
 
+  // GET /sessions/notifications (owner)
+  router.get(
+    '/notifications',
+    authenticate,
+    requireRole('owner'),
+    asyncHandler(async (req, res) => {
+      const data = await service.getOwnerNotifications();
+      return res.status(200).json({
+        status: 'success',
+        data,
+      });
+    }),
+  );
+
+  // POST /sessions/notifications/read (owner)
+  router.post(
+    '/notifications/read',
+    authenticate,
+    requireRole('owner'),
+    asyncHandler(async (req, res) => {
+      const ids = Array.isArray(req.body?.ids) ? req.body.ids : [];
+      await service.markNotificationsRead(ids);
+      return res.status(200).json({
+        status: 'success',
+        message: 'Notifikasi ditandai sudah dibaca',
+      });
+    }),
+  );
+
   return router;
 }
 

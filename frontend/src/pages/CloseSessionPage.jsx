@@ -72,7 +72,7 @@ export function filterTransactionsForSession(transactions, activeSession, fallba
     const trxShift = String(t.shift || '').toLowerCase();
     if (sessionShift && trxShift !== sessionShift) return false;
 
-    return String(t.date || '') >= sessionDate;
+    return String(t.date || '') === todayISO();
   });
 }
 
@@ -186,7 +186,7 @@ export default function CloseSessionPage({
     try {
       const recapSnapshot = {
         id: `recap-${Date.now()}`,
-        date: activeSession?.trx_date || todayISO(),
+        date: todayISO(),
         shift: activeSession?.shift || currentUser?.shift || 'pagi',
         closedAt: new Date().toISOString(),
         closedBy: currentUser?.name || currentUser?.username || 'Karyawan',

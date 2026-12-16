@@ -1532,7 +1532,21 @@ export default function OcrConfirmationPage({
                 <GlowField press className="sm:shrink-0">
                   <button
                     type="button"
-                    onClick={onCancel}
+                    onClick={() => {
+                      if (editingId) {
+                        setEditingId(null);
+                        setFormData(buildFormFromProof(initialCapture?.ocr_result));
+                        setProofData(
+                          initialCapture
+                            ? { ...initialCapture.ocr_result, payment_proof_id: initialCapture.payment_proof_id }
+                            : null,
+                        );
+                        setExtraCategories([]);
+                        setError('');
+                        return;
+                      }
+                      onCancel?.();
+                    }}
                     className="group inline-flex h-full min-h-11 w-full cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-xl border-2 border-[var(--border-default)] bg-[var(--surface-card)] px-[22px] py-2.5 text-sm font-semibold text-[var(--text-main)] outline-none transition-[color,transform] duration-200 hover:text-[var(--royal-600)] focus-visible:ring-2 focus-visible:ring-[color:var(--royal-300)] active:scale-95 motion-reduce:transition-none"
                   >
                     {saved ? (

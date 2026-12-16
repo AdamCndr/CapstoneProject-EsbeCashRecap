@@ -530,6 +530,25 @@ export default function AccountSettingsPage({ currentUser, onUserUpdated }) {
             </Field>
           </div>
 
+          {(isBackupOwner || currentUser?.role === 'Pemilik') && (
+            <div className="border-t border-[var(--border-default)] pt-4 sm:pt-5">
+              <Field
+                htmlFor="account-owner-email"
+                text="Email notifikasi owner"
+                hint="Notifikasi otomatis dikirim ke email ini setiap kali karyawan menutup sesi shift."
+              >
+                <input
+                  id="account-owner-email"
+                  type="email"
+                  value="hamidizzudinalfitroh04@gmail.com"
+                  readOnly
+                  disabled
+                  className={`${field} disabled:cursor-not-allowed disabled:opacity-75`}
+                />
+              </Field>
+            </div>
+          )}
+
           <div className="border-t border-[var(--border-default)] pt-4 sm:pt-5">
             <Field
               htmlFor="account-password"

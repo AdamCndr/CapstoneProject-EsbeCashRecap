@@ -1399,16 +1399,18 @@ export default function DashboardPage({
               </h1>
             </div>
 
-            <div className="mt-auto flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end" style={reveal(1, 10)}>
-              <DateField value={selectedDate} onChange={setSelectedDate} />
-              {!lockedShift ? (
-                <ShiftSwitch value={selectedShift} onChange={setSelectedShift} />
-              ) : (
-                <div className="inline-flex min-h-12 sm:min-h-14 items-center rounded-2xl border border-[var(--glass-border)] bg-[var(--glass-subtle)] px-4 text-sm font-semibold text-[var(--text-inverse)] backdrop-blur-xl">
-                  Shift {lockedShift === 'pagi' ? 'Pagi' : 'Siang'}
-                </div>
-              )}
-            </div>
+            {isOwner && (
+              <div className="mt-auto flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end" style={reveal(1, 10)}>
+                <DateField value={selectedDate} onChange={setSelectedDate} />
+                {!lockedShift ? (
+                  <ShiftSwitch value={selectedShift} onChange={setSelectedShift} />
+                ) : (
+                  <div className="inline-flex min-h-12 sm:min-h-14 items-center rounded-2xl border border-[var(--glass-border)] bg-[var(--glass-subtle)] px-4 text-sm font-semibold text-[var(--text-inverse)] backdrop-blur-xl">
+                    Shift {lockedShift === 'pagi' ? 'Pagi' : 'Siang'}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Kanan: ringkasan (kartu kaca) */}
@@ -1432,15 +1434,6 @@ export default function DashboardPage({
                     <Wallet className="w-4 h-4 text-[var(--text-inverse)]" aria-hidden="true" />
                     Kas bersih
                   </p>
-                  {delta !== null && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-[var(--glass-line)] px-2.5 py-1 text-xs font-medium tabular-nums">
-                      {delta > 0 && <TrendingUp className="w-3.5 h-3.5" aria-hidden="true" />}
-                      {delta < 0 && <TrendingDown className="w-3.5 h-3.5" aria-hidden="true" />}
-                      {delta === 0
-                        ? 'Sama dengan hari sebelumnya'
-                        : `${delta > 0 ? '+' : '−'}${rp(delta)}${deltaPct !== null ? ` (${deltaPct}%)` : ''} vs hari sebelumnya`}
-                    </span>
-                  )}
                 </div>
                 <p className="whitespace-nowrap text-[clamp(1.125rem,1.8vw,1.75rem)] font-semibold tracking-tight tabular-nums mt-2">
                   {totalBersih < 0 ? '−' : ''}

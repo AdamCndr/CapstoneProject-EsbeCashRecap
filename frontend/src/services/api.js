@@ -317,4 +317,20 @@ export async function closeSessionRequest() {
   return data;
 }
 
+export async function fetchOwnerNotificationsRequest() {
+  if (USE_MOCK) {
+    return { status: 'success', data: { notifications: [], unread_count: 0 } };
+  }
+  const { data } = await api.get('/sessions/notifications');
+  return data;
+}
+
+export async function markOwnerNotificationsReadRequest(ids = []) {
+  if (USE_MOCK) {
+    return { status: 'success' };
+  }
+  const { data } = await api.post('/sessions/notifications/read', { ids });
+  return data;
+}
+
 export default api;

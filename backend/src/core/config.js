@@ -68,6 +68,17 @@ const config = {
     serviceKey: process.env.SUPABASE_SERVICE_KEY || '',
     bucket: process.env.SUPABASE_BUCKET || 'payment-proofs',
   },
+  owner: {
+    email: process.env.OWNER_EMAIL || 'hamidizzudinalfitroh04@gmail.com',
+  },
+  smtp: {
+    host: process.env.SMTP_HOST || '',
+    port: Number.parseInt(process.env.SMTP_PORT || '465', 10),
+    secure: process.env.SMTP_SECURE ? process.env.SMTP_SECURE === 'true' : true,
+    user: process.env.SMTP_USER || '',
+    pass: process.env.SMTP_PASS || '',
+    from: process.env.SMTP_FROM || process.env.SMTP_USER || '',
+  },
 };
 
 export default config;

@@ -1,6 +1,8 @@
 import { pool as defaultPool, query as defaultQuery } from '../core/database.js';
+import config from '../core/config.js';
 import ConflictError from '../exceptions/ConflictError.js';
 import InvariantError from '../exceptions/InvariantError.js';
+import EmailService from './EmailService.js';
 
 const VALID_SHIFTS = new Set(['pagi', 'siang']);
 
@@ -49,9 +51,31 @@ class SessionService {
   /**
    * @param {{ pool?: import('pg').Pool, query?: Function }} [deps]
    */
-  constructor({ pool = defaultPool, query = defaultQuery } = {}) {
+  constructor({ pool = defaultPool, query = defaultQuery, emailService = new EmailService() } = {}) {
     this._pool = pool;
     this._query = query;
+    this._emailService = emailService;
+    this._notifTableReady = false;
+  }
+
+  async _ensureNotificationsTable(executor = this._query) {
+    if (this._notifTableReady) return;
+    await executor(`
+      CREATE TABLE IF NOT EXISTS owner_notifications (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        shift_session_id UUID REFERENCES shift_sessions(id) ON DELETE CASCADE,
+        shift VARCHAR(20) NOT NULL,
+        trx_date DATE NOT NULL,
+        employee_name VARCHAR(150),
+        total_income NUMERIC(15, 2) NOT NULL DEFAULT 0,
+        total_expense NUMERIC(15, 2) NOT NULL DEFAULT 0,
+        net_cash NUMERIC(15, 2) NOT NULL DEFAULT 0,
+        transaction_count INT NOT NULL DEFAULT 0,
+        is_read BOOLEAN NOT NULL DEFAULT FALSE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    this._notifTableReady = true;
   }
 
   /**
@@ -163,8 +187,71 @@ class SessionService {
         [sessionId],
       );
 
+      const normalized = normalizeSessionRow(fullRes.rows[0]);
+
+      const recapRes = await client.query(
+        `SELECT
+           COALESCE(SUM(CASE WHEN t.transaction_type = 'pemasukan' THEN t.amount ELSE 0 END), 0) AS total_income,
+           COALESCE(SUM(CASE WHEN t.transaction_type = 'pengeluaran' THEN t.amount ELSE 0 END), 0) AS total_expense,
+           COUNT(*)::int AS transaction_count
+         FROM transaction t
+         LEFT JOIN shift_types st ON st.shift_type_id = t.shift_type_id
+         WHERE t.transaction_date = $1::date
+           AND LOWER(COALESCE(st.shift_name, '')) = $2
+           AND t.transaction_status = 'terkonfirmasi'`,
+        [normalized.trx_date, normalized.shift],
+      );
+
+      const recapRow = recapRes.rows[0] || {};
+      const totalIncome = Number(recapRow.total_income || 0);
+      const totalExpense = Number(recapRow.total_expense || 0);
+      const netCash = totalIncome - totalExpense;
+      const transactionCount = Number(recapRow.transaction_count || 0);
+
+      await this._ensureNotificationsTable((sql, params) => client.query(sql, params));
+      await client.query(
+        `INSERT INTO owner_notifications
+           (shift_session_id, shift, trx_date, employee_name, total_income, total_expense, net_cash, transaction_count)
+         VALUES ($1, $2, $3::date, $4, $5, $6, $7, $8)`,
+        [
+          normalized.id,
+          normalized.shift,
+          normalized.trx_date,
+          normalized.employee_name || normalized.employee_username || 'Karyawan',
+          totalIncome,
+          totalExpense,
+          netCash,
+          transactionCount,
+        ],
+      );
+
       await client.query('COMMIT');
-      return normalizeSessionRow(fullRes.rows[0]);
+
+      this._emailService
+        .sendShiftClosedNotification({
+          to: config.owner.email,
+          shift: normalized.shift,
+          trxDate: normalized.trx_date,
+          employeeName: normalized.employee_name || normalized.employee_username || 'Karyawan',
+          totalIncome,
+          totalExpense,
+          netCash,
+          transactionCount,
+          appUrl: config.server.frontendUrl,
+        })
+        .catch((err) => {
+          console.error('[SessionService] Gagal mengirim email notifikasi tutup sesi:', err.message);
+        });
+
+      return {
+        ...normalized,
+        recap: {
+          total_income: totalIncome,
+          total_expense: totalExpense,
+          net_cash: netCash,
+          transaction_count: transactionCount,
+        },
+      };
     } catch (err) {
       await client.query('ROLLBACK');
       throw err;
@@ -223,13 +310,117 @@ class SessionService {
         [sessionId],
       );
 
+      const normalized = normalizeSessionRow(fullRes.rows[0]);
+
+      const recapRes = await client.query(
+        `SELECT
+           COALESCE(SUM(CASE WHEN t.transaction_type = 'pemasukan' THEN t.amount ELSE 0 END), 0) AS total_income,
+           COALESCE(SUM(CASE WHEN t.transaction_type = 'pengeluaran' THEN t.amount ELSE 0 END), 0) AS total_expense,
+           COUNT(*)::int AS transaction_count
+         FROM transaction t
+         LEFT JOIN shift_types st ON st.shift_type_id = t.shift_type_id
+         WHERE t.transaction_date = $1::date
+           AND LOWER(COALESCE(st.shift_name, '')) = $2
+           AND t.transaction_status = 'terkonfirmasi'`,
+        [normalized.trx_date, normalized.shift],
+      );
+
+      const recapRow = recapRes.rows[0] || {};
+      const totalIncome = Number(recapRow.total_income || 0);
+      const totalExpense = Number(recapRow.total_expense || 0);
+      const netCash = totalIncome - totalExpense;
+      const transactionCount = Number(recapRow.transaction_count || 0);
+
+      await this._ensureNotificationsTable((sql, params) => client.query(sql, params));
+      await client.query(
+        `INSERT INTO owner_notifications
+           (shift_session_id, shift, trx_date, employee_name, total_income, total_expense, net_cash, transaction_count)
+         VALUES ($1, $2, $3::date, $4, $5, $6, $7, $8)`,
+        [
+          normalized.id,
+          normalized.shift,
+          normalized.trx_date,
+          normalized.employee_name || normalized.employee_username || 'Karyawan',
+          totalIncome,
+          totalExpense,
+          netCash,
+          transactionCount,
+        ],
+      );
+
       await client.query('COMMIT');
-      return normalizeSessionRow(fullRes.rows[0]);
+
+      this._emailService
+        .sendShiftClosedNotification({
+          to: config.owner.email,
+          shift: normalized.shift,
+          trxDate: normalized.trx_date,
+          employeeName: normalized.employee_name || normalized.employee_username || 'Karyawan',
+          totalIncome,
+          totalExpense,
+          netCash,
+          transactionCount,
+          appUrl: config.server.frontendUrl,
+        })
+        .catch((err) => {
+          console.error('[SessionService] Gagal mengirim email notifikasi tutup sesi:', err.message);
+        });
+
+      return {
+        ...normalized,
+        recap: {
+          total_income: totalIncome,
+          total_expense: totalExpense,
+          net_cash: netCash,
+          transaction_count: transactionCount,
+        },
+      };
     } catch (err) {
       await client.query('ROLLBACK');
       throw err;
     } finally {
       client.release();
+    }
+  }
+
+  async getOwnerNotifications({ limit = 20 } = {}) {
+    await this._ensureNotificationsTable();
+    const res = await this._query(
+      `SELECT id, shift_session_id, shift,
+              TO_CHAR(trx_date, 'YYYY-MM-DD') AS trx_date,
+              employee_name, total_income, total_expense, net_cash,
+              transaction_count, is_read, created_at
+       FROM owner_notifications
+       ORDER BY created_at DESC
+       LIMIT $1`,
+      [limit],
+    );
+    const notifications = res.rows.map((row) => ({
+      id: row.id,
+      shift_session_id: row.shift_session_id,
+      shift: row.shift,
+      trx_date: row.trx_date,
+      employee_name: row.employee_name,
+      total_income: Number(row.total_income || 0),
+      total_expense: Number(row.total_expense || 0),
+      net_cash: Number(row.net_cash || 0),
+      transaction_count: Number(row.transaction_count || 0),
+      is_read: Boolean(row.is_read),
+      created_at: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at,
+    }));
+    const unreadCount = notifications.filter((n) => !n.is_read).length;
+    return { notifications, unread_count: unreadCount };
+  }
+
+  async markNotificationsRead(ids = []) {
+    await this._ensureNotificationsTable();
+    if (Array.isArray(ids) && ids.length > 0) {
+      await this._query(
+        `UPDATE owner_notifications SET is_read = TRUE WHERE id = ANY($1::uuid[])`,
+        [ids],
+      );
+    } else {
+      await this._query(`UPDATE owner_notifications SET is_read = TRUE WHERE is_read = FALSE`);
     }
   }
 
