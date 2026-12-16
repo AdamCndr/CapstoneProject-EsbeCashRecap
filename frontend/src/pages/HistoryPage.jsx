@@ -861,7 +861,7 @@ function ExportModal({ open, onClose, transactions, viewRows, viewDetail, viewSl
             </button>
             <button type="button" onClick={download} disabled={!canDownload} className={`${btnPrimaryCls} group`}>
               <Download {...ico} className={iconCls()} />
-              Unduh CSV
+              {format === 'pdf' ? 'Simpan PDF' : 'Unduh CSV'}
             </button>
           </div>
         </div>
