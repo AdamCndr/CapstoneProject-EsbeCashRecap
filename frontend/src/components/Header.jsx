@@ -1145,7 +1145,13 @@ export default function Header({
               <span className="block truncate text-sm font-semibold text-[color:var(--wing-fg)] transition-colors duration-300">
                 {kasLabel}
               </span>
-              <span className="block truncate text-xs text-[color:var(--wing-sub)] transition-colors duration-300">
+              <span
+                className={`block truncate transition-colors duration-300 ${
+                  isOwner
+                    ? 'text-xs text-[color:var(--wing-sub)]'
+                    : 'text-[13px] font-medium text-[color:var(--wing-fg)]'
+                }`}
+              >
                 {subLabel}
               </span>
             </span>
@@ -1205,7 +1211,13 @@ export default function Header({
                   </span>
                 </span>
                 <span aria-hidden="true" className={`hidden h-7 w-px shrink-0 lg:block ${tone.divider}`} />
-                <span className={`hidden max-w-[16rem] truncate text-xs lg:block ${tone.role}`}>{subLabel}</span>
+                <span
+                  className={`hidden max-w-[16rem] truncate lg:block ${
+                    isOwner ? `text-xs ${tone.role}` : `text-sm font-medium ${tone.name}`
+                  }`}
+                >
+                  {subLabel}
+                </span>
               </div>
             )}
             {!isNotch && showWings && action && (

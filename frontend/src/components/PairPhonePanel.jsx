@@ -41,7 +41,7 @@ function calcRemainingSeconds(expiresAt) {
  * 4. `usePolling` memanggil `GET /pairing/status` tiap 4 detik hanya saat tab terlihat.
  * 5. Jika `device != null`, QR disembunyikan, tampil notifikasi verifikasi + tombol "Putuskan HP".
  */
-export default function PairPhonePanel({ isShiftActive = false }) {
+export default function PairPhonePanel({ isShiftActive = false, onStatusChange }) {
   // State kode QR aktif
   const [pairUrl, setPairUrl] = useState('');
   const [expiresAt, setExpiresAt] = useState(null);
@@ -143,6 +143,7 @@ export default function PairPhonePanel({ isShiftActive = false }) {
     const res = await getPairingStatus();
     const data = res?.data ?? res;
     const nextDevice = data?.device ?? null;
+    onStatusChange?.(Boolean(nextDevice));
 
     // Deteksi HP baru saja terhubung agar karyawan memverifikasi perangkatnya
     if (!prevDeviceRef.current && nextDevice) {

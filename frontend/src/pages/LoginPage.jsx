@@ -1,6 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Camera, Eye, EyeOff, Lock, ShieldCheck, Store, User } from 'lucide-react';
-import { btnPrimary, btnSecondary, card, field, hint, ico, label, motion, Notice } from '../lib/ui';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Camera,
+  Eye,
+  EyeOff,
+  ShieldCheck,
+  Store,
+  User,
+  WifiOff,
+} from 'lucide-react';
+import { motion, Notice } from '../lib/ui';
 import { usePageReveal } from '../lib/motion';
 import ShiftSwitch from '../components/ui/ShiftSwitch';
 import { loginRequest, setStoredToken, startSessionRequest } from '../services/api';
@@ -10,6 +20,11 @@ const EXIT_MS = 450; // login memudar keluar
 const PAUSE_MS = 250; // jeda kosong sebelum greeting
 const HOLD_MS = 1900; // lama greeting tampil
 const FADE_MS = 700; // cross-fade ke aplikasi (sinkron dengan CSS)
+const AFTERNOON_HOUR = 14; // batas default shift pagi/siang
+const SHIFTS = [
+  { id: 'pagi', label: 'Shift pagi', hours: 'Sebelum 14.00' },
+  { id: 'siang', label: 'Shift siang', hours: 'Mulai 14.00' },
+];
 const EASE = 'ease-[cubic-bezier(0.22,1,0.36,1)]';
 
 const GREETING_CSS = `
@@ -44,18 +59,44 @@ const GREETING_CSS = `
 const focusRing =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--royal-500)]';
 
+// Input & tombol mengikuti gaya LoginPage.tsx (tinggi 44/48px, radius 8/12px)
+const inputBase =
+  'w-full min-h-12 rounded-lg border border-[var(--border-default)] bg-white px-3.5 py-2.5 text-base sm:text-[14px] text-[var(--text-main)] placeholder:text-[var(--text-muted)] transition-all focus:border-[var(--royal-500)] focus:ring-1 focus:ring-[var(--royal-500)] focus:outline-none';
+
+const labelClass = 'text-[13px] font-medium text-[var(--text-main)]';
+
+const primaryBtn = `relative flex w-full min-h-12 items-center justify-center gap-2 rounded-lg bg-[var(--royal-500)] px-4 py-3 text-[15px] font-semibold text-[var(--text-inverse)] shadow-sm transition-all hover:bg-[var(--royal-700)] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60 ${focusRing}`;
+
+const secondaryBtn = `flex w-full min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--border-default)] px-4 py-2.5 text-[14px] font-semibold text-[var(--text-main)] transition-all hover:bg-[var(--surface-hover)] ${focusRing}`;
+
+const subscribeOnlineStatus = (callback) => {
+  window.addEventListener('online', callback);
+  window.addEventListener('offline', callback);
+  return () => {
+    window.removeEventListener('online', callback);
+    window.removeEventListener('offline', callback);
+  };
+};
+
 export default function LoginPage({ onLoginSuccess, onReveal, onDone }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [capsLock, setCapsLock] = useState(false);
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [detectedUser, setDetectedUser] = useState(null);
 
   const [selectedShift, setSelectedShift] = useState(() =>
-    new Date().getHours() >= 14 ? 'siang' : 'pagi'
+    new Date().getHours() >= AFTERNOON_HOUR ? 'siang' : 'pagi'
   );
   const { reveal } = usePageReveal();
+
+  const isOnline = useSyncExternalStore(
+    subscribeOnlineStatus,
+    () => navigator.onLine,
+    () => true
+  );
 
   // Fase: login -> exit -> greet -> out
   const [phase, setPhase] = useState('login');
@@ -101,16 +142,8 @@ export default function LoginPage({ onLoginSuccess, onReveal, onDone }) {
     };
   }, [phase]);
 
-  const showShift = !!detectedUser;
-
-  // Jam & tanggal hidup di pojok kanan atas
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 30000);
-    return () => clearInterval(t);
-  }, []);
-  const dateText = now.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long' });
-  const timeText = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+  // Shift aktif saat ini berdasarkan jam lokal
+  const activeShift = new Date().getHours() >= AFTERNOON_HOUR ? 'siang' : 'pagi';
 
   // Submit: validasi kredensial ke backend /auth/login
   const handleCheckCredentials = async (e) => {
@@ -137,7 +170,7 @@ export default function LoginPage({ onLoginSuccess, onReveal, onDone }) {
       if (userRole === 'Pemilik') {
         startTransition({ ...userData, shift: null });
       } else {
-        setDetectedUser(userData); // panel shift muncul di samping/bawah
+        setDetectedUser(userData); // kartu shift menggantikan form
       }
     } catch (err) {
       const msg =
@@ -153,7 +186,7 @@ export default function LoginPage({ onLoginSuccess, onReveal, onDone }) {
   const handleConfirmShift = (e) => {
     e.preventDefault();
     if (!detectedUser) return;
-    startSessionRequest({ shift: selectedShift }).catch(() => {});
+    startSessionRequest({ shift: selectedShift }).catch(() => { });
     startTransition({ ...detectedUser, shift: selectedShift });
   };
 
@@ -173,227 +206,296 @@ export default function LoginPage({ onLoginSuccess, onReveal, onDone }) {
         }`}
       style={{ background: 'var(--grad-hero) center / cover no-repeat' }}
     >
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -bottom-[30vh] -left-[18vw] aspect-square w-[min(86vw,680px)] rounded-full bg-[var(--glass-decor)]"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -top-32 -right-24 h-80 w-80 max-w-[70vw] rounded-full bg-[var(--glass-subtle)]"
-      />
       <style>{GREETING_CSS}</style>
 
-      <div className="absolute inset-0 flex flex-col overflow-y-auto p-4 sm:p-8">
+      <div className="absolute inset-0 overflow-y-auto">
         {(phase === 'login' || phase === 'exit') && (
           <div
-            className={`flex w-full flex-1 flex-col transition-[opacity,transform,filter] duration-[450ms] ${EASE} ${phase === 'exit' ? 'pointer-events-none -translate-y-3 scale-[0.98] opacity-0 blur-[3px]' : ''
+            className={`grid min-h-full w-full grid-cols-1 transition-[opacity,transform,filter] duration-[450ms] lg:grid-cols-2 ${EASE} ${phase === 'exit' ? 'pointer-events-none -translate-y-3 scale-[0.98] opacity-0 blur-[3px]' : ''
               }`}
           >
-            {/* Bar atas: identitas toko + waktu */}
-            <header className="flex items-center justify-between gap-3" style={reveal(0)}>
-              <div className="flex min-w-0 items-center gap-3">
-                <div className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--glass-border)] bg-[var(--glass-strong)] sm:h-11 sm:w-11">
-                  <Store size={22} strokeWidth={1.75} aria-hidden="true" />
+            {/* KIRI: panel brand */}
+            <div
+              className="relative flex min-h-0 flex-col justify-between overflow-hidden p-5 pt-[max(1.25rem,env(safe-area-inset-top,0px))] sm:min-h-[360px] sm:p-8 lg:p-14"
+              style={reveal(0)}
+            >
+              <div className="relative z-10 flex items-center justify-between gap-3">
+                <div className="inline-flex min-h-11 items-center gap-3">
+                  <div className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--glass-border)] bg-[var(--glass-strong)]">
+                    <Store size={22} strokeWidth={1.75} aria-hidden="true" />
+                  </div>
+                  <div className="flex min-w-0 flex-col">
+                    <span className="truncate text-lg font-extrabold leading-none tracking-tight sm:text-xl">
+                      Esbe Cash Recap
+                    </span>
+                    <span className="mt-1 truncate text-[11px] font-medium text-[var(--royal-100)]">
+                      Fotocopy Esbe Lampu Merah
+                    </span>
+                  </div>
                 </div>
-                <div className="min-w-0 leading-tight">
-                  <p className="truncate text-base font-semibold tracking-tight">Esbe Cash Recap</p>
-                  <p className="truncate text-xs text-[var(--royal-100)]">Fotocopy Esbe Lampu Merah</p>
+                <span
+                  role="status"
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium ${isOnline
+                      ? 'border-[var(--glass-border)] bg-[var(--glass-strong)] text-white'
+                      : 'border-[var(--amber-300)] bg-[var(--amber-50)] text-[var(--amber-700)]'
+                    }`}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${isOnline ? 'bg-emerald-400' : 'bg-[var(--amber-600)]'}`}
+                    aria-hidden="true"
+                  />
+                  {isOnline ? 'Online' : 'Offline'}
+                </span>
+              </div>
+
+              <div className="relative z-10 my-auto w-full max-w-md py-5 sm:py-10">
+                <h2 className="text-lg font-semibold leading-tight sm:text-2xl">Catat kas tiap shift</h2>
+                <p className="mt-2 text-[14px] leading-relaxed text-[var(--royal-100)] sm:text-[15px]">
+                  Rekap kas harian dan verifikasi struk shift lebih cepat dengan OCR.
+                </p>
+
+                <div className="mt-5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <div className="rounded-lg border border-[var(--glass-border)] bg-[var(--glass-strong)] p-3">
+                    <div className="flex items-center gap-2 text-[13px] font-semibold text-white">
+                      <ShieldCheck size={15} aria-hidden="true" />
+                      Owner
+                    </div>
+                    <p className="mt-1 text-[12px] leading-relaxed text-[var(--royal-100)]">
+                      Pantau rekap kas, riwayat transaksi, dan kelola akun toko.
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-[var(--glass-border)] bg-[var(--glass-strong)] p-3">
+                    <div className="flex items-center gap-2 text-[13px] font-semibold text-white">
+                      <User size={15} aria-hidden="true" />
+                      Karyawan
+                    </div>
+                    <p className="mt-1 text-[12px] leading-relaxed text-[var(--royal-100)]">
+                      Buka shift, catat kas harian, scan struk OCR, dan tutup kas.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-5 grid grid-cols-2 gap-2 sm:mt-6" role="group" aria-label="Pilih shift">
+                  {SHIFTS.map((shift) => {
+                    const active = shift.id === selectedShift;
+                    return (
+                      <button
+                        key={shift.id}
+                        type="button"
+                        onClick={() => setSelectedShift(shift.id)}
+                        aria-pressed={active}
+                        className={`rounded-lg border px-3 py-2.5 text-left transition-all ${focusRing} ${active
+                          ? 'border-white bg-white text-[var(--royal-700)] shadow-sm'
+                          : 'border-[var(--glass-border)] text-[var(--royal-100)] hover:bg-[var(--glass-strong)]'
+                          }`}
+                      >
+                        <span className="block text-sm font-semibold">{shift.label}</span>
+                        <span className="block text-xs">{shift.hours}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
-              <p className="shrink-0 rounded-full border border-[var(--glass-border)] bg-[var(--glass-subtle)] px-3 py-1.5 text-xs text-[var(--royal-100)]">
-                <span className="hidden md:inline">{dateText}, </span>
-                <span className="font-medium text-[var(--text-inverse)] tabular-nums">{timeText}</span>
-              </p>
-            </header>
+            </div>
 
-            {/* Karcis: form di kiri, "sobekan" pilih shift terbuka di kanan (desktop) / bawah (tablet & mobile) */}
-            <div className="m-auto w-full py-6 sm:py-8" style={reveal(1)}>
-              <div
-                className={`${card} mx-auto flex w-full max-w-md flex-col overflow-hidden shadow-[var(--shadow-royal-card)] transition-[width] duration-500 ${EASE} motion-reduce:transition-none md:max-w-lg lg:max-w-none lg:flex-row ${showShift ? 'lg:w-[46rem]' : 'lg:w-[24rem]'
-                  }`}
-              >
-                {/* FORM */}
-                <div className="w-full shrink-0 p-5 sm:p-8 lg:w-[24rem]">
-                  <h1 className="text-xl font-semibold tracking-tight text-[var(--text-main)]">Masuk</h1>
-                  <p className={`${hint} mt-1`}>
-                    Pemilik langsung ke dashboard. Karyawan memilih shift setelah ini.
+            {/* KANAN: panel autentikasi */}
+            <div className="flex flex-col items-center justify-center bg-white px-4 py-6 pb-[max(2rem,env(safe-area-inset-bottom,0px))] text-[var(--text-main)] sm:p-10 lg:p-14">
+              <div className="w-full max-w-[440px] py-2 sm:py-6" style={reveal(1)}>
+                <div className="mb-6">
+                  <h1 className="text-[28px] font-semibold text-[var(--text-main)]">
+                    {detectedUser ? 'Pilih shift' : 'Masuk'}
+                  </h1>
+                  <p className="mt-1 text-[14px] leading-[22px] text-[var(--text-muted-alt)]">
+                    {detectedUser
+                      ? 'Pencatatan kas dimulai setelah shift dipilih.'
+                      : 'Gunakan akun dari pemilik toko.'}
                   </p>
+                </div>
 
-                  <form onSubmit={handleCheckCredentials} className="mt-6 space-y-4">
-                    {error && <Notice kind="error">{error}</Notice>}
+                {detectedUser ? (
+                  /* Kartu shift (menggantikan form, seperti kartu "sudah masuk" di TSX) */
+                  <div className="space-y-4 rounded-lg border border-[var(--border-default)] bg-[var(--surface-muted)] p-4">
+                    <div className="flex items-start gap-3">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[var(--amber-50)] text-[var(--amber-700)]">
+                        <User size={20} strokeWidth={1.75} aria-hidden="true" />
+                      </div>
+                      <div className="min-w-0 space-y-1">
+                        <p className="text-xs text-[var(--text-muted)]">Karyawan terdeteksi</p>
+                        <h2 className="truncate text-base font-semibold text-[var(--text-main)]">
+                          {detectedUser.name}
+                        </h2>
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[var(--royal-100)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--royal-700)]">
+                          <ShieldCheck size={13} strokeWidth={2} aria-hidden="true" />
+                          Peran: {detectedUser.role}
+                        </span>
+                      </div>
+                    </div>
 
-                    <div>
-                      <label htmlFor="username" className={label}>
-                        Nama atau Username
-                      </label>
-                      <div className="relative">
-                        <User
-                          size={16}
-                          aria-hidden="true"
-                          className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[var(--text-muted)]"
-                        />
+                    <form onSubmit={handleConfirmShift} className="space-y-4">
+                      <ShiftSwitch name="login-shift" value={selectedShift} onChange={setSelectedShift} />
+
+                      <div className="space-y-2.5 pt-1">
+                        <button type="submit" className={primaryBtn}>
+                          Mulai shift {selectedShift === 'pagi' ? 'pagi' : 'siang'}
+                          <ArrowRight size={18} strokeWidth={2} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDetectedUser(null);
+                            setPassword('');
+                            setShowPassword(false);
+                          }}
+                          className={secondaryBtn}
+                        >
+                          <ArrowLeft size={18} strokeWidth={2} aria-hidden="true" />
+                          Ganti akun
+                        </button>
+                      </div>
+                    </form>
+                  </div>
+                ) : (
+                  <>
+                    <form onSubmit={handleCheckCredentials} noValidate className="flex flex-col gap-3.5">
+                      {!isOnline && (
+                        <p role="status" className="flex items-center gap-2 rounded-lg bg-[var(--amber-50)] px-3 py-2.5 text-[13px] font-medium text-[var(--amber-700)]">
+                          <WifiOff size={16} aria-hidden="true" />
+                          Tidak ada koneksi. Periksa jaringan sebelum masuk.
+                        </p>
+                      )}
+                      {error && <Notice kind="error">{error}</Notice>}
+
+                      <div className="flex flex-col gap-1">
+                        <label htmlFor="username" className={labelClass}>
+                          Nama atau username
+                        </label>
                         <input
                           id="username"
                           type="text"
                           required
                           autoComplete="username"
+                          autoCapitalize="none"
+                          spellCheck={false}
                           value={username}
                           onChange={(e) => {
                             setUsername(e.target.value);
                             setDetectedUser(null);
                           }}
                           placeholder="Nama, nama lengkap, atau username"
-                          className={`${field} pl-9`}
+                          className={inputBase}
                         />
                       </div>
-                    </div>
 
-                    <div>
-                      <label htmlFor="password" className={label}>
-                        Password
-                      </label>
-                      <div className="relative">
-                        <Lock
-                          size={16}
-                          aria-hidden="true"
-                          className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[var(--text-muted)]"
-                        />
-                        <input
-                          id="password"
-                          type={showPassword ? 'text' : 'password'}
-                          required
-                          autoComplete="current-password"
-                          value={password}
-                          onChange={(e) => setPassword(e.target.value)}
-                          placeholder="Kata sandi"
-                          className={`${field} pr-11 pl-9`}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowPassword((v) => !v)}
-                          aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
-                          aria-pressed={showPassword}
-                          className={`absolute top-1/2 right-1 inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-main)] ${motion} ${focusRing}`}
-                        >
-                          {showPassword ? (
-                            <EyeOff size={16} aria-hidden="true" />
-                          ) : (
-                            <Eye size={16} aria-hidden="true" />
-                          )}
-                        </button>
-                      </div>
-                    </div>
-
-                    <button type="submit" disabled={isSubmitting} className={`${btnPrimary} w-full disabled:opacity-70`}>
-                      {isSubmitting ? (
-                        <GridSpinner size="sm" label="Memproses" />
-                      ) : (
-                        <>
-                          Masuk
-                          <ArrowRight {...ico} />
-                        </>
-                      )}
-                    </button>
-                  </form>
-
-                  <div className="mt-6 flex flex-wrap items-center gap-2 border-t border-[var(--border-default)] pt-4">
-                    <span className="text-xs text-[var(--text-muted)]">Akun contoh:</span>
-                    <button
-                      type="button"
-                      onClick={() => handleQuickFill('owner', 'owner123')}
-                      aria-label="Isi cepat akun Pemilik: owner / owner123"
-                      className={chipClass}
-                    >
-                      <ShieldCheck size={13} className="text-[var(--royal-700)]" aria-hidden="true" />
-                      owner
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleQuickFill('employee', 'employee123')}
-                      aria-label="Isi cepat akun Karyawan: employee / employee123"
-                      className={chipClass}
-                    >
-                      <User size={13} className="text-[var(--amber-600)]" aria-hidden="true" />
-                      employee
-                    </button>
-                  </div>
-
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs text-[var(--text-muted)]">Pratinjau kamera HP:</span>
-                    <a href="/preview-kamera" className={chipClass}>
-                      <Camera size={13} className="text-[var(--royal-700)]" aria-hidden="true" />
-                      Preview Kamera
-                    </a>
-                  </div>
-                </div>
-
-                {/* SOBEKAN SHIFT */}
-                <div
-                  aria-hidden={!showShift}
-                  inert={!showShift}
-                  className={`overflow-hidden transition-all duration-500 ${EASE} motion-reduce:transition-none ${showShift
-                    ? 'max-h-[40rem] opacity-100 lg:max-h-none lg:w-[22rem]'
-                    : 'max-h-0 opacity-0 lg:w-0'
-                    }`}
-                >
-                  <div className="h-full border-t-2 border-dashed border-[var(--border-default)] bg-[var(--surface-muted)] p-5 sm:p-8 lg:w-[22rem] lg:border-t-0 lg:border-l-2">
-                    {detectedUser && (
-                      <>
-                        <div className="flex items-center gap-3">
-                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--amber-50)] text-[var(--amber-700)]">
-                            <User size={20} strokeWidth={1.75} aria-hidden="true" />
-                          </div>
-                          <div className="min-w-0">
-                            <p className="text-xs text-[var(--text-muted)]">Karyawan terdeteksi</p>
-                            <h2 className="truncate text-base font-semibold text-[var(--text-main)]">
-                              {detectedUser.name}
-                            </h2>
-                          </div>
-                        </div>
-
-                        <p className="mt-4 text-sm leading-5 text-[var(--text-muted-alt)]">
-                          Pilih shift bertugas untuk memulai pencatatan kas.
-                        </p>
-
-                        <form onSubmit={handleConfirmShift} className="mt-4 space-y-4">
-                          <ShiftSwitch
-                            name="login-shift"
-                            value={selectedShift}
-                            onChange={setSelectedShift}
+                      <div className="flex flex-col gap-1">
+                        <label htmlFor="password" className={labelClass}>
+                          Password
+                        </label>
+                        <div className="relative flex items-center">
+                          <input
+                            id="password"
+                            type={showPassword ? 'text' : 'password'}
+                            required
+                            autoComplete="current-password"
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            onKeyUp={(e) => setCapsLock(e.getModifierState?.('CapsLock') ?? false)}
+                            onBlur={() => setCapsLock(false)}
+                            placeholder="Masukkan password"
+                            className={`${inputBase} pr-12`}
                           />
+                          <button
+                            type="button"
+                            onClick={() => setShowPassword((v) => !v)}
+                            aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+                            aria-pressed={showPassword}
+                            className={`absolute right-0 inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-[var(--text-muted)] hover:text-[var(--text-main)] ${focusRing}`}
+                          >
+                            {showPassword ? (
+                              <EyeOff size={18} strokeWidth={1.75} aria-hidden="true" />
+                            ) : (
+                              <Eye size={18} strokeWidth={1.75} aria-hidden="true" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
 
-                          <div className="space-y-2 pt-2">
-                            <button type="submit" className={`${btnPrimary} w-full`}>
-                              Mulai shift {selectedShift === 'pagi' ? 'pagi' : 'siang'}
-                              <ArrowRight {...ico} />
+                      {capsLock && (
+                        <p role="status" className="text-xs font-medium text-[var(--amber-700)]">Caps Lock aktif</p>
+                      )}
+
+                      <button type="submit" disabled={isSubmitting} aria-busy={isSubmitting} className={`${primaryBtn} mt-1`}>
+                        {isSubmitting ? (
+                          <GridSpinner size="sm" label="Memproses" />
+                        ) : (
+                          <>
+                            Masuk
+                            <ArrowRight size={18} strokeWidth={2} aria-hidden="true" />
+                          </>
+                        )}
+                      </button>
+
+                      <div className="flex flex-col items-center gap-1 text-center">
+                        <a
+                          href="/preview-kamera"
+                          className={`inline-flex min-h-11 items-center justify-center gap-1.5 text-[13px] font-semibold text-[var(--royal-700)] hover:underline ${focusRing}`}
+                        >
+                          <Camera size={15} aria-hidden="true" />
+                          Preview kamera
+                        </a>
+                        <p className="text-[12px] text-[var(--text-muted)]">
+                          Cek posisi kamera sebelum mulai shift.
+                        </p>
+                      </div>
+
+                      <p className="text-center text-[12px] text-[var(--text-muted)]">
+                        Lupa password atau kendala akun? Hubungi Owner / Admin toko.
+                      </p>
+
+                      {import.meta.env.DEV && (
+                        <>
+                          <div className="relative flex items-center py-1">
+                            <div className="flex-grow border-t border-[var(--border-default)]" />
+                            <span className="mx-3 shrink text-[12px] text-[var(--text-muted)]">atau coba akun contoh</span>
+                            <div className="flex-grow border-t border-[var(--border-default)]" />
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleQuickFill('owner', 'owner123')}
+                              aria-label="Isi cepat akun Pemilik: owner / owner123"
+                              className={chipClass}
+                            >
+                              <ShieldCheck size={13} className="text-[var(--royal-700)]" aria-hidden="true" />
+                              owner
                             </button>
                             <button
                               type="button"
-                              onClick={() => {
-                                setDetectedUser(null);
-                                setPassword('');
-                                setShowPassword(false);
-                              }}
-                              className={`${btnSecondary} w-full`}
+                              onClick={() => handleQuickFill('employee', 'employee123')}
+                              aria-label="Isi cepat akun Karyawan: employee / employee123"
+                              className={chipClass}
                             >
-                              <ArrowLeft {...ico} />
-                              Ganti akun
+                              <User size={13} className="text-[var(--amber-600)]" aria-hidden="true" />
+                              employee
                             </button>
                           </div>
-                        </form>
-                      </>
-                    )}
-                  </div>
-                </div>
+                        </>
+                      )}
+                    </form>
+
+                  </>
+                )}
               </div>
             </div>
           </div>
         )}
 
         {(phase === 'greet' || phase === 'out') && (
-          <div className="relative m-auto w-full max-w-[90vw] text-center">
-            <h1 className="welcome-title">Welcome</h1>
-            <p className="welcome-name">{pending?.name || pending?.username}</p>
+          <div className="flex min-h-full p-4 sm:p-8">
+            <div className="relative m-auto w-full max-w-[90vw] text-center">
+              <h1 className="welcome-title">Selamat datang</h1>
+              <p className="welcome-name">{pending?.name || pending?.username}</p>
+            </div>
           </div>
         )}
       </div>

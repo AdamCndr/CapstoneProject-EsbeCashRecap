@@ -420,7 +420,7 @@ export default function UserManagementPage({ currentUser }) {
     if (!sort.key) return rows;
     const col = USER_COLUMNS.find((c) => c.key === sort.key);
     if (!col || col.noSort || typeof col.sort !== 'function') return rows;
-    return [...rows].sort((a, b) => {
+    return rows.toSorted((a, b) => {
       const av = col.sort(a);
       const bv = col.sort(b);
       const cmp =
@@ -533,22 +533,13 @@ export default function UserManagementPage({ currentUser }) {
         {/* Glow latar mengikuti mouse; CSS variable diwariskan dari <section>. */}
         <div aria-hidden="true" className="hero-glow pointer-events-none absolute inset-0 rounded-[22px]" />
 
-        <div className="relative grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-stretch">
-          <div className="relative z-10 flex min-w-0 flex-col gap-4 sm:gap-6">
-            <div style={reveal(1, 10)}>
-              <p className="group mb-2 inline-flex items-center gap-2 text-xs text-[color:var(--glass-text-soft)] sm:mb-3 sm:text-sm">
-                <ShieldCheck className={`h-3.5 w-3.5 sm:h-4 sm:w-4 ${ICON_HOVER}`} aria-hidden="true" />
-                Pengaturan akses
-              </p>
-              <h1 className="break-words text-2xl font-semibold leading-[1.15] tracking-tight sm:text-4xl xl:text-5xl">
-                Manajemen Akun &amp; Akses
-              </h1>
-              <p className="mt-2 max-w-md text-sm leading-snug sm:mt-3 text-[color:var(--glass-text-soft)]">
-                Kelola kredensial akun karyawan dan pemilik toko. Halaman ini hanya dapat diakses oleh Owner.
-              </p>
-            </div>
-
-            <div className="mt-auto flex flex-wrap items-center gap-3" style={reveal(1, 10)}>
+        <div className="relative flex flex-col gap-4 sm:gap-5">
+          {/* Atas: judul + tombol aksi */}
+          <div className="relative z-10 flex min-w-0 flex-col gap-3 lg:flex-row lg:items-center lg:justify-between lg:gap-4" style={reveal(1, 10)}>
+            <h1 className="min-w-0 break-words text-2xl font-semibold leading-[1.15] tracking-tight sm:text-3xl lg:text-4xl">
+              Manajemen Akun &amp; Akses
+            </h1>
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap lg:shrink-0 lg:flex-nowrap">
               <button type="button" onClick={openAddModal} className={heroBtn}>
                 <UserPlus {...ico} />
                 Tambah Akun Baru
@@ -556,12 +547,13 @@ export default function UserManagementPage({ currentUser }) {
             </div>
           </div>
 
-          <div className="relative">
+          {/* Tengah: ringkasan (3 kartu kaca sejajar) */}
+          <div className="relative min-w-0">
             <div aria-hidden="true" className="pointer-events-none absolute inset-0">
               <div className="absolute -right-14 -top-16 h-56 w-56 rounded-full bg-[var(--glass-line)]" />
               <div className="absolute -bottom-20 left-6 h-52 w-52 rounded-full bg-[var(--glass-soft)]" />
             </div>
-            <div className="relative grid grid-cols-2 gap-3 sm:grid-cols-3 lg:w-[34rem] xl:w-[40rem]">
+            <div className="relative grid grid-cols-2 gap-3 sm:grid-cols-3">
               <div
                 ref={tiltTotal.ref}
                 onMouseMove={tiltTotal.onMouseMove}

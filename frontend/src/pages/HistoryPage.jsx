@@ -17,6 +17,7 @@ import {
   Paperclip,
   Plus,
   SlidersHorizontal,
+  Sunset,
   Trash2,
   Wallet,
   X
@@ -47,6 +48,33 @@ const ENTER_MS = 700;
 const SETTLE_MS = BASE_DELAY + 6 * STAGGER + ENTER_MS + 300; // setelah ini style animasi dilepas
 const prefersReducedMotion = () =>
   typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+// Subjudul satu baris: Rabu, 16 Desember 2026 · 17:16 WIB
+function LiveClock() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const date = now.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const dateShort = now.toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+  const time = now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  const tz =
+    new Intl.DateTimeFormat('id-ID', { timeZoneName: 'short' }).formatToParts(now).find((x) => x.type === 'timeZoneName')?.value || '';
+  return (
+    <p className="flex min-w-0 flex-nowrap items-center gap-x-2 overflow-hidden whitespace-nowrap text-xs sm:text-sm xl:text-base text-[color:var(--glass-text-soft)] tabular-nums">
+      <Sunset className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4 text-[var(--text-inverse)]" aria-hidden="true" />
+      <span className="hidden sm:inline">{date}</span>
+      <span className="sm:hidden">{dateShort}</span>
+      <span aria-hidden="true" className="text-[color:var(--glass-text-dim)]">
+        ·
+      </span>
+      <time dateTime={now.toISOString()}>
+        {time} {tz}
+      </time>
+    </p>
+  );
+}
 
 // Tombol di atas latar hero (sama dengan kontrol hero di Dashboard)
 const heroBtn =
@@ -525,7 +553,7 @@ function ExportModal({ open, onClose, transactions, viewRows, viewDetail, viewSl
       });
     }
     const key = (t) => `${dayOf(t)} ${t.time || ''}`;
-    const sorted = [...list].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
+    const sorted = list.toSorted((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
     return order === 'desc' ? sorted.reverse() : sorted;
   }, [scope, viewRows, transactions, lo, hi, xShift, xType, xMethod, xProof, order]);
 
@@ -1001,7 +1029,7 @@ export default function HistoryPage({
     const col = visibleColumns.find((c) => c.key === sort.key);
     if (!col || col.noSort || typeof col.sort !== 'function') return rows;
 
-    return [...rows].sort((a, b) => {
+    return rows.toSorted((a, b) => {
       const av = col.sort(a);
       const bv = col.sort(b);
       const cmp =
@@ -1201,13 +1229,11 @@ export default function HistoryPage({
 
         <div className="relative grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-stretch">
           <div className="relative z-10 flex min-w-0 flex-col gap-4 sm:gap-6">
-            <div style={reveal(1, 10)}>
-              <h1 className="break-words text-2xl font-semibold leading-[1.15] tracking-tight sm:text-4xl xl:text-5xl">
+            <div className="space-y-1.5" style={reveal(1, 10)}>
+              <h1 className="break-words text-2xl leading-[1.15] font-semibold tracking-tight sm:text-3xl lg:text-4xl">
                 Riwayat transaksi
               </h1>
-              <p className="mt-2 max-w-md text-sm leading-snug sm:mt-3 text-[color:var(--glass-text-soft)]">
-                Kas masuk dan keluar menurut metode pembayaran dan shift
-              </p>
+              <LiveClock />
             </div>
 
             <div className="mt-auto flex flex-wrap items-center gap-3" style={reveal(1, 10)}>
@@ -1334,201 +1360,199 @@ export default function HistoryPage({
       </section>
 
       <section className="card min-w-0 max-sm:!p-3" style={reveal(4)}>
-          <CardHeader
-            title="Arsip rekap tutup sesi"
-            hint={
-              userRole === 'Pemilik'
-                ? 'Rekap shift muncul di sini setelah karyawan melakukan Tutup sesi. Klik folder untuk melihat rincian dan mengunduh hasil rekap.'
-                : 'Transaksi baru muncul di sini setelah Anda melakukan Tutup sesi. Klik folder untuk melihat rincian transaksinya.'
-            }
-            right={
-              <span className="rounded-full bg-[var(--surface-muted)] px-2.5 py-1 text-xs font-medium text-[var(--text-muted)]">
-                {closedSessionFolders.length} folder
-              </span>
-            }
-          />
-          {closedSessionFolders.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-[var(--border-default)] bg-[var(--surface-muted)] py-10 text-center">
-              <Folder className="mx-auto h-8 w-8 text-[var(--text-muted)]" aria-hidden="true" />
-              <p className="mt-2 text-sm font-semibold text-[var(--text-main)]">Belum ada riwayat tutup sesi</p>
-              <p className="mt-1 text-xs text-[var(--text-muted)]">
-                Transaksi shift aktif masih berada di menu Tutup sesi dan akan menjadi 1 folder di sini setelah sesi ditutup.
-              </p>
-            </div>
-          ) : (
-            <div className="flex flex-col gap-3">
-              {[...closedSessionFolders]
-                .sort((a, b) => String(b.closedAt || b.date || '').localeCompare(String(a.closedAt || a.date || '')))
-                .map((folder) => {
-                  const isOpen = openFolderId === folder.id;
-                  const FolderIcon = isOpen ? FolderOpen : Folder;
-                  const shiftLabel = folder.shift === 'siang' ? 'Shift Siang' : 'Shift Pagi';
-                  return (
-                    <div key={folder.id} className="space-y-2">
-                      <button
-                        type="button"
-                        onClick={() => setOpenFolderId(isOpen ? null : folder.id)}
-                        className={`group flex w-full cursor-pointer flex-wrap items-center justify-between gap-4 rounded-2xl border p-4 text-left transition-all duration-200 ${
-                          isOpen
-                            ? 'border-[color:var(--royal-500)] bg-[var(--royal-50)] shadow-sm'
-                            : 'border-[var(--border-default)] bg-[var(--surface-card)] hover:border-[color:var(--royal-300)] hover:bg-[var(--surface-muted)]'
+        <CardHeader
+          title="Arsip rekap tutup sesi"
+          hint={
+            userRole === 'Pemilik'
+              ? 'Rekap shift muncul di sini setelah karyawan melakukan Tutup sesi. Klik folder untuk melihat rincian dan mengunduh hasil rekap.'
+              : 'Transaksi baru muncul di sini setelah Anda melakukan Tutup sesi. Klik folder untuk melihat rincian transaksinya.'
+          }
+          right={
+            <span className="rounded-full bg-[var(--surface-muted)] px-2.5 py-1 text-xs font-medium text-[var(--text-muted)]">
+              {closedSessionFolders.length} folder
+            </span>
+          }
+        />
+        {closedSessionFolders.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-[var(--border-default)] bg-[var(--surface-muted)] py-10 text-center">
+            <Folder className="mx-auto h-8 w-8 text-[var(--text-muted)]" aria-hidden="true" />
+            <p className="mt-2 text-sm font-semibold text-[var(--text-main)]">Belum ada riwayat tutup sesi</p>
+            <p className="mt-1 text-xs text-[var(--text-muted)]">
+              Transaksi shift aktif masih berada di menu Tutup sesi dan akan menjadi 1 folder di sini setelah sesi ditutup.
+            </p>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3">
+            {closedSessionFolders
+              .toSorted((a, b) => String(b.closedAt || b.date || '').localeCompare(String(a.closedAt || a.date || '')))
+              .map((folder) => {
+                const isOpen = openFolderId === folder.id;
+                const FolderIcon = isOpen ? FolderOpen : Folder;
+                const shiftLabel = folder.shift === 'siang' ? 'Shift Siang' : 'Shift Pagi';
+                return (
+                  <div key={folder.id} className="space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => setOpenFolderId(isOpen ? null : folder.id)}
+                      className={`group flex w-full cursor-pointer flex-wrap items-center justify-between gap-4 rounded-2xl border p-4 text-left transition-all duration-200 ${isOpen
+                          ? 'border-[color:var(--royal-500)] bg-[var(--royal-50)] shadow-sm'
+                          : 'border-[var(--border-default)] bg-[var(--surface-card)] hover:border-[color:var(--royal-300)] hover:bg-[var(--surface-muted)]'
                         } ${focusRing}`}
-                      >
-                        <div className="flex min-w-0 items-center gap-3.5">
-                          <span
-                            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-colors ${
-                              isOpen
-                                ? 'bg-[var(--royal-600)] text-[var(--text-inverse)]'
-                                : 'bg-[var(--royal-50)] text-[var(--royal-600)] group-hover:bg-[var(--royal-600)] group-hover:text-[var(--text-inverse)]'
+                    >
+                      <div className="flex min-w-0 items-center gap-3.5">
+                        <span
+                          className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-colors ${isOpen
+                              ? 'bg-[var(--royal-600)] text-[var(--text-inverse)]'
+                              : 'bg-[var(--royal-50)] text-[var(--royal-600)] group-hover:bg-[var(--royal-600)] group-hover:text-[var(--text-inverse)]'
                             }`}
-                          >
-                            <FolderIcon className="h-5 w-5" aria-hidden="true" />
-                          </span>
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-sm font-semibold text-[var(--text-main)]">
-                                Rekap {folder.date}
-                              </span>
-                              <span className="rounded-full bg-[var(--surface-muted)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--royal-700)]">
-                                {shiftLabel}
-                              </span>
-                              {folder.closedBy && (
-                                <span className="text-xs text-[var(--text-muted)]">
-                                  · {folder.closedBy}
-                                </span>
-                              )}
-                            </div>
-                            <p className="mt-1 text-xs text-[var(--text-muted)] tabular-nums">
-                              {folder.transactionCount} transaksi · Masuk {formatRupiah(folder.totalIncome)} · Keluar {formatRupiah(folder.totalExpense)}
-                              {folder.materaiCash > 0 ? ` · Materai ${formatRupiah(folder.materaiCash)} (${folder.materaiSold} pcs)` : ''}
-                            </p>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-3">
-                          <div className="text-right">
-                            <span className="block text-[11px] text-[var(--text-muted)]">Kas bersih</span>
-                            <span className="text-sm font-bold tabular-nums text-[var(--text-main)]">
-                              {formatRupiah(folder.netCash)}
+                        >
+                          <FolderIcon className="h-5 w-5" aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-semibold text-[var(--text-main)]">
+                              Rekap {folder.date}
                             </span>
-                          </div>
-                          <ChevronDown
-                            className={`h-4 w-4 text-[var(--text-muted)] transition-transform duration-200 ${isOpen ? 'rotate-180 text-[var(--royal-600)]' : ''}`}
-                            aria-hidden="true"
-                          />
-                        </div>
-                      </button>
-
-                      {isOpen && (() => {
-                        const list = folder.transactions || [];
-                        return (
-                          <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--surface-muted)] p-3 sm:p-4">
-                            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                              <div>
-                                <p className="text-sm font-semibold text-[var(--text-main)]">
-                                  Detail transaksi — {folder.date} ({shiftLabel})
-                                </p>
-                                <p className="text-xs text-[var(--text-muted)] tabular-nums">
-                                  Masuk {formatRupiah(folder.totalIncome)} · Keluar {formatRupiah(folder.totalExpense)} · Kas bersih {formatRupiah(folder.netCash)}
-                                </p>
-                              </div>
-                              <div className="flex items-center gap-2">
-                                {userRole === 'Pemilik' && list.length > 0 && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      const csv = buildCsv(list, EXPORT_COLUMNS, { sep: ',', minus: '-', totals: true });
-                                      const shiftSlug = folder.shift === 'siang' ? 'siang' : 'pagi';
-                                      saveCsv(csv, `rekap-${folder.date}-${shiftSlug}.csv`);
-                                    }}
-                                    className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[color:var(--royal-200)] bg-[var(--surface-card)] px-2.5 py-1 text-xs font-medium text-[var(--royal-600)] hover:bg-[var(--royal-50)] ${focusRing}`}
-                                  >
-                                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                                    Unduh CSV
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => setOpenFolderId(null)}
-                                  className={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--surface-card)] hover:text-[var(--text-main)] ${focusRing}`}
-                                >
-                                  <X className="h-3.5 w-3.5" aria-hidden="true" />
-                                  Tutup
-                                </button>
-                              </div>
-                            </div>
-                            {list.length === 0 ? (
-                              <p className="py-4 text-center text-xs text-[var(--text-muted)]">
-                                Tidak ada transaksi pada sesi ini.
-                              </p>
-                            ) : (
-                              <div className="overflow-x-auto rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)]">
-                                <table className="w-full text-left text-xs">
-                                  <thead className="border-b border-[var(--border-default)] bg-[var(--surface-muted)] text-[var(--text-muted)]">
-                                    <tr>
-                                      <th className="px-3 py-2 font-medium">Nama</th>
-                                      <th className="px-3 py-2 font-medium">Kategori</th>
-                                      <th className="px-3 py-2 font-medium">Metode</th>
-                                      <th className="px-3 py-2 font-medium">Waktu</th>
-                                      <th className="px-3 py-2 font-medium">Keterangan</th>
-                                      <th className="px-3 py-2 text-right font-medium">Nominal</th>
-                                      <th className="px-3 py-2 text-center font-medium">Bukti</th>
-                                    </tr>
-                                  </thead>
-                                  <tbody className="divide-y divide-[var(--border-default)]">
-                                    {list.map((trx, idx) => {
-                                      const out = trx.type === 'pengeluaran';
-                                      return (
-                                        <tr key={trx.id ?? idx}>
-                                          <td className="px-3 py-2 font-medium text-[var(--text-main)]">
-                                            {trx.title || '-'}
-                                          </td>
-                                          <td className="px-3 py-2 text-[var(--text-muted)]">
-                                            {trx.category || '-'}
-                                          </td>
-                                          <td className="px-3 py-2 text-[var(--text-muted)]">
-                                            {methodLabel[String(trx.paymentMethod || 'tunai').toLowerCase()] || trx.paymentMethod || 'Tunai'}
-                                          </td>
-                                          <td className="whitespace-nowrap px-3 py-2 tabular-nums text-[var(--text-muted)]">
-                                            {trx.time || '-'}
-                                          </td>
-                                          <td className="px-3 py-2 text-[var(--text-muted)]">
-                                            {trx.notes || '-'}
-                                          </td>
-                                          <td className={`whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums ${out ? 'text-[var(--cash-out)]' : 'text-[var(--cash-in)]'}`}>
-                                            {out ? '- ' : '+ '}{formatRupiah(trx.amount)}
-                                          </td>
-                                          <td className="whitespace-nowrap px-3 py-2 text-center">
-                                            {String(trx.paymentMethod || 'tunai').toLowerCase() !== 'tunai' && trx.proofUrl ? (
-                                              <button
-                                                type="button"
-                                                onClick={() => openProof(trx)}
-                                                className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--border-default)] bg-[var(--surface-card)] px-2.5 py-1 text-[11px] font-medium text-[var(--royal-600)] hover:bg-[var(--royal-50)]"
-                                              >
-                                                <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                                                Lihat
-                                              </button>
-                                            ) : String(trx.paymentMethod || 'tunai').toLowerCase() !== 'tunai' && (trx.hasProof || trx.paymentProofId) ? (
-                                              <span className="text-[11px] font-medium text-[var(--cash-in)]">Terlampir</span>
-                                            ) : (
-                                              <span className="text-[11px] text-[var(--text-muted)]">Tanpa nota</span>
-                                            )}
-                                          </td>
-                                        </tr>
-                                      );
-                                    })}
-                                  </tbody>
-                                </table>
-                              </div>
+                            <span className="rounded-full bg-[var(--surface-muted)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--royal-700)]">
+                              {shiftLabel}
+                            </span>
+                            {folder.closedBy && (
+                              <span className="text-xs text-[var(--text-muted)]">
+                                · {folder.closedBy}
+                              </span>
                             )}
                           </div>
-                        );
-                      })()}
-                    </div>
-                  );
-                })}
-            </div>
-          )}
-        </section>
+                          <p className="mt-1 text-xs text-[var(--text-muted)] tabular-nums">
+                            {folder.transactionCount} transaksi · Masuk {formatRupiah(folder.totalIncome)} · Keluar {formatRupiah(folder.totalExpense)}
+                            {folder.materaiCash > 0 ? ` · Materai ${formatRupiah(folder.materaiCash)} (${folder.materaiSold} pcs)` : ''}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <div className="text-right">
+                          <span className="block text-[11px] text-[var(--text-muted)]">Kas bersih</span>
+                          <span className="text-sm font-bold tabular-nums text-[var(--text-main)]">
+                            {formatRupiah(folder.netCash)}
+                          </span>
+                        </div>
+                        <ChevronDown
+                          className={`h-4 w-4 text-[var(--text-muted)] transition-transform duration-200 ${isOpen ? 'rotate-180 text-[var(--royal-600)]' : ''}`}
+                          aria-hidden="true"
+                        />
+                      </div>
+                    </button>
+
+                    {isOpen && (() => {
+                      const list = folder.transactions || [];
+                      return (
+                        <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--surface-muted)] p-3 sm:p-4">
+                          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <p className="text-sm font-semibold text-[var(--text-main)]">
+                                Detail transaksi — {folder.date} ({shiftLabel})
+                              </p>
+                              <p className="text-xs text-[var(--text-muted)] tabular-nums">
+                                Masuk {formatRupiah(folder.totalIncome)} · Keluar {formatRupiah(folder.totalExpense)} · Kas bersih {formatRupiah(folder.netCash)}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              {userRole === 'Pemilik' && list.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const csv = buildCsv(list, EXPORT_COLUMNS, { sep: ',', minus: '-', totals: true });
+                                    const shiftSlug = folder.shift === 'siang' ? 'siang' : 'pagi';
+                                    saveCsv(csv, `rekap-${folder.date}-${shiftSlug}.csv`);
+                                  }}
+                                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[color:var(--royal-200)] bg-[var(--surface-card)] px-2.5 py-1 text-xs font-medium text-[var(--royal-600)] hover:bg-[var(--royal-50)] ${focusRing}`}
+                                >
+                                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                                  Unduh CSV
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setOpenFolderId(null)}
+                                className={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--surface-card)] hover:text-[var(--text-main)] ${focusRing}`}
+                              >
+                                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                                Tutup
+                              </button>
+                            </div>
+                          </div>
+                          {list.length === 0 ? (
+                            <p className="py-4 text-center text-xs text-[var(--text-muted)]">
+                              Tidak ada transaksi pada sesi ini.
+                            </p>
+                          ) : (
+                            <div className="overflow-x-auto rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)]">
+                              <table className="w-full text-left text-xs">
+                                <thead className="border-b border-[var(--border-default)] bg-[var(--surface-muted)] text-[var(--text-muted)]">
+                                  <tr>
+                                    <th className="px-3 py-2 font-medium">Nama</th>
+                                    <th className="px-3 py-2 font-medium">Kategori</th>
+                                    <th className="px-3 py-2 font-medium">Metode</th>
+                                    <th className="px-3 py-2 font-medium">Waktu</th>
+                                    <th className="px-3 py-2 font-medium">Keterangan</th>
+                                    <th className="px-3 py-2 text-right font-medium">Nominal</th>
+                                    <th className="px-3 py-2 text-center font-medium">Bukti</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-[var(--border-default)]">
+                                  {list.map((trx, idx) => {
+                                    const out = trx.type === 'pengeluaran';
+                                    return (
+                                      <tr key={trx.id ?? idx}>
+                                        <td className="px-3 py-2 font-medium text-[var(--text-main)]">
+                                          {trx.title || '-'}
+                                        </td>
+                                        <td className="px-3 py-2 text-[var(--text-muted)]">
+                                          {trx.category || '-'}
+                                        </td>
+                                        <td className="px-3 py-2 text-[var(--text-muted)]">
+                                          {methodLabel[String(trx.paymentMethod || 'tunai').toLowerCase()] || trx.paymentMethod || 'Tunai'}
+                                        </td>
+                                        <td className="whitespace-nowrap px-3 py-2 tabular-nums text-[var(--text-muted)]">
+                                          {trx.time || '-'}
+                                        </td>
+                                        <td className="px-3 py-2 text-[var(--text-muted)]">
+                                          {trx.notes || '-'}
+                                        </td>
+                                        <td className={`whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums ${out ? 'text-[var(--cash-out)]' : 'text-[var(--cash-in)]'}`}>
+                                          {out ? '- ' : '+ '}{formatRupiah(trx.amount)}
+                                        </td>
+                                        <td className="whitespace-nowrap px-3 py-2 text-center">
+                                          {String(trx.paymentMethod || 'tunai').toLowerCase() !== 'tunai' && trx.proofUrl ? (
+                                            <button
+                                              type="button"
+                                              onClick={() => openProof(trx)}
+                                              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--border-default)] bg-[var(--surface-card)] px-2.5 py-1 text-[11px] font-medium text-[var(--royal-600)] hover:bg-[var(--royal-50)]"
+                                            >
+                                              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                                              Lihat
+                                            </button>
+                                          ) : String(trx.paymentMethod || 'tunai').toLowerCase() !== 'tunai' && (trx.hasProof || trx.paymentProofId) ? (
+                                            <span className="text-[11px] font-medium text-[var(--cash-in)]">Terlampir</span>
+                                          ) : (
+                                            <span className="text-[11px] text-[var(--text-muted)]">Tanpa nota</span>
+                                          )}
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+                  </div>
+                );
+              })}
+          </div>
+        )}
+      </section>
 
       <ExportModal
         open={exportOpen}

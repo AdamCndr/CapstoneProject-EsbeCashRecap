@@ -904,6 +904,7 @@ export default function OcrConfirmationPage({
   };
   const [proofOpen, setProofOpen] = useState(false);
   const [pairDialog, setPairDialog] = useState('idle');
+  const [pairConnected, setPairConnected] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [scanPreviewUrl, setScanPreviewUrl] = useState('');
   const [proofError, setProofError] = useState('');
@@ -1041,10 +1042,10 @@ export default function OcrConfirmationPage({
     const paymentProofId = getPaymentProofId(proofData);
     const duplicateMatches = Array.isArray(duplicateCheck?.matches)
       ? duplicateCheck.matches.map((m) => ({
-          matched_transaction_id: m.matched_transaction_id,
-          match_method: m.match_method,
-          ...(m.similarity_score !== undefined ? { similarity_score: m.similarity_score } : {}),
-        }))
+        matched_transaction_id: m.matched_transaction_id,
+        match_method: m.match_method,
+        ...(m.similarity_score !== undefined ? { similarity_score: m.similarity_score } : {}),
+      }))
       : undefined;
 
     try {
@@ -1120,65 +1121,48 @@ export default function OcrConfirmationPage({
         <div className="pointer-events-none absolute -left-32 -bottom-48 h-80 w-80 rounded-full bg-[var(--glass-soft)]" />
         <div aria-hidden="true" className="hero-glow pointer-events-none absolute inset-0 rounded-[22px]" />
 
-        <div className="relative grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-[minmax(0,1fr)_28rem] lg:items-stretch xl:grid-cols-[minmax(0,1fr)_32rem]">
-          {/* Kiri: judul + kontrol */}
-          <div className="relative z-10 flex min-w-0 flex-col gap-4 sm:gap-6">
-            <div className="flex flex-1 flex-col justify-center gap-3" style={reveal(1, 10)}>
-              <h1 className="space-y-0.5 break-words sm:space-y-2.5 font-semibold leading-[1.15] tracking-tight">
-                <span className="block text-base font-medium text-[color:var(--glass-text-soft)] sm:text-3xl lg:text-4xl xl:text-5xl">
-                  Catat Pendapatan{' '}
-                </span>
-                <span className="block text-2xl sm:text-4xl lg:text-5xl xl:text-6xl">Non-Tunai</span>
-              </h1>
-              <p className="text-sm text-[color:var(--glass-text-soft)] sm:text-base">
-                Cocokkan nominal dan ID transaksi dengan bukti pembayaran sebelum menyimpan.
-              </p>
-              <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => setProofOpen(true)}
-                  disabled={saving || saved}
-                  aria-haspopup="dialog"
-                  aria-expanded={proofOpen}
-                  className={`${heroControl} disabled:pointer-events-none disabled:opacity-60`}
-                >
-                  <Camera className={`h-4 w-4 shrink-0 text-[var(--royal-600)] sm:h-5 sm:w-5 ${ICON_HOVER}`} aria-hidden="true" />
-                  Bukti transaksi
-                  {proofData && (
-                    <>
-                      <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--cash-in)]" aria-hidden="true" />
-                      <span className="sr-only">(terlampir)</span>
-                    </>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPairDialog('open')}
-                  aria-haspopup="dialog"
-                  aria-expanded={pairOpen}
-                  className={heroControl}
-                >
-                  <QrCode className={`h-4 w-4 shrink-0 text-[var(--royal-600)] sm:h-5 sm:w-5 ${ICON_HOVER}`} aria-hidden="true" />
-                  Generate pairing kamera
-                </button>
-              </div>
+        <div className="relative flex flex-col gap-4 sm:gap-5">
+          {/* Atas: judul + tombol aksi */}
+          <div className="relative z-10 flex min-w-0 flex-col gap-3 lg:flex-row lg:items-center lg:justify-between lg:gap-4" style={reveal(1, 10)}>
+            <h1 className="min-w-0 text-2xl leading-[1.15] font-semibold tracking-tight sm:text-3xl lg:text-4xl">
+              Catat Pendapatan Non-Tunai
+            </h1>
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap lg:shrink-0 lg:flex-nowrap">
+              <button
+                type="button"
+                onClick={() => setPairDialog('open')}
+                aria-haspopup="dialog"
+                aria-expanded={pairOpen}
+                className={heroControl}
+              >
+                {pairConnected ? (
+                  <>
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--cash-in)] sm:h-5 sm:w-5" aria-hidden="true" />
+                    Kamera HP terhubung
+                  </>
+                ) : (
+                  <>
+                    <QrCode className={`h-4 w-4 shrink-0 text-[var(--royal-600)] sm:h-5 sm:w-5 ${ICON_HOVER}`} aria-hidden="true" />
+                    Generate pairing kamera
+                  </>
+                )}
+              </button>
             </div>
-
           </div>
 
-          {/* Kanan: ringkasan (kartu kaca) */}
-          <div className="relative">
+          {/* Tengah: ringkasan (3 kartu kaca sejajar) */}
+          <div className="relative min-w-0">
             <div aria-hidden="true" className="pointer-events-none absolute inset-0">
               <div className="absolute -top-16 -right-14 h-56 w-56 rounded-full bg-[var(--glass-line)]" />
               <div className="absolute -bottom-20 left-6 h-52 w-52 rounded-full bg-[var(--glass-soft)]" />
             </div>
-            <div className="relative grid grid-cols-2 gap-3">
+            <div className="relative grid grid-cols-2 gap-3 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]">
               {/* Nominal dominan */}
               <div
                 ref={tiltAmount.ref}
                 onMouseMove={tiltAmount.onMouseMove}
                 onMouseLeave={tiltAmount.onMouseLeave}
-                className={`group col-span-2 p-3.5 sm:p-4 ${glassCard}`}
+                className={`group col-span-2 lg:col-span-1 flex flex-col p-3.5 sm:p-4 ${glassCard}`}
                 style={reveal(2, 12)}
               >
                 <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
@@ -1187,10 +1171,10 @@ export default function OcrConfirmationPage({
                     {isManualMode ? 'Nominal' : 'Nominal terbaca'}
                   </p>
                 </div>
-                <p className="mt-2 break-words text-xl font-semibold tabular-nums tracking-tight sm:text-2xl lg:text-3xl">
+                <p className="mt-2 break-words text-[clamp(1.125rem,1.8vw,1.75rem)] font-semibold tabular-nums tracking-tight">
                   {hasAmount ? formatRupiah(amountNumber) : 'Rp —'}
                 </p>
-                <div className="mt-2.5 flex justify-between gap-3 text-xs tabular-nums text-[color:var(--glass-text-soft)]">
+                <div className="mt-auto pt-3 flex justify-between gap-3 text-xs tabular-nums text-[color:var(--glass-text-soft)]">
                   <span className="flex min-w-0 items-center gap-1">
                     <Hash className={`h-3.5 w-3.5 shrink-0 ${ICON_HOVER}`} aria-hidden="true" />
                     <span className="truncate font-mono">{formData.referenceId || 'Belum ada ID'}</span>
@@ -1218,7 +1202,7 @@ export default function OcrConfirmationPage({
                   )}
                   Status bukti
                 </p>
-                <p className="mt-2 text-xl font-semibold tracking-tight sm:text-2xl">{proofStatus}</p>
+                <p className="mt-2 text-[clamp(1.125rem,1.8vw,1.75rem)] font-semibold tracking-tight">{proofStatus}</p>
                 <div className="mt-auto pt-3">
                   <p
                     className={`flex items-center gap-1.5 text-xs ${isDuplicate ? 'font-medium text-[var(--text-inverse)]' : 'text-[color:var(--glass-text-soft)]'
@@ -1244,7 +1228,7 @@ export default function OcrConfirmationPage({
                   <ListChecks className={`h-4 w-4 text-[var(--text-inverse)] ${ICON_HOVER}`} aria-hidden="true" />
                   Kolom terisi
                 </p>
-                <p className="mt-2 text-xl font-semibold tabular-nums tracking-tight sm:text-2xl">
+                <p className="mt-2 text-[clamp(1.125rem,1.8vw,1.75rem)] font-semibold tabular-nums tracking-tight">
                   {filledCount}
                   <span className="text-sm text-[color:var(--glass-text-soft)] sm:text-base">/{filled.length}</span>
                 </p>
@@ -1309,11 +1293,24 @@ export default function OcrConfirmationPage({
           />
           <div className="relative flex flex-1 items-center justify-center overflow-hidden rounded-xl border border-[var(--border-default)] bg-[var(--surface-muted)] p-2">
             {!proofData ? (
-              <div className="group grid place-items-center gap-2 py-10 text-center sm:py-16">
+              <div className="group grid place-items-center gap-3 py-10 text-center sm:py-16">
                 <ImageOff className={`h-6 w-6 text-[var(--text-muted)] ${ICON_HOVER}`} aria-hidden="true" />
                 <p className="text-[13px] font-medium text-[var(--text-main)] sm:text-sm">
                   {uploading ? 'Sedang membaca bukti dengan OCR…' : 'Belum ada foto bukti'}
                 </p>
+                {!uploading && (
+                  <button
+                    type="button"
+                    onClick={() => setProofOpen(true)}
+                    disabled={saving || saved}
+                    aria-haspopup="dialog"
+                    aria-expanded={proofOpen}
+                    className={`mt-1 inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] px-4 text-xs font-semibold text-[var(--text-main)] shadow-sm transition hover:bg-[var(--surface-hover)] active:scale-[0.98] disabled:pointer-events-none disabled:opacity-60 sm:text-sm ${focusRing}`}
+                  >
+                    <Camera className="h-4 w-4 text-[var(--royal-600)]" aria-hidden="true" />
+                    Unggah bukti transaksi
+                  </button>
+                )}
               </div>
             ) : !proofImageSrc || imgState === 'error' ? (
               <div className="group grid place-items-center gap-2 py-10 text-center sm:py-16">
@@ -1627,9 +1624,8 @@ export default function OcrConfirmationPage({
                             {t.time || '-'}
                           </td>
                           <td
-                            className={`whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums ${
-                              out ? 'text-[var(--cash-out)]' : 'text-[var(--cash-in)]'
-                            }`}
+                            className={`whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums ${out ? 'text-[var(--cash-out)]' : 'text-[var(--cash-in)]'
+                              }`}
                           >
                             {out ? '- ' : '+ '}
                             {formatRupiah(t.amount)}
@@ -1790,7 +1786,7 @@ export default function OcrConfirmationPage({
 
       {pairDialog !== 'idle' && (
 
-      <Modal
+        <Modal
           open={pairOpen}
           onClose={() => setPairDialog('closed')}
           Icon={QrCode}
@@ -1799,7 +1795,7 @@ export default function OcrConfirmationPage({
           maxWidth="sm:max-w-xl"
           keepMounted
         >
-          <PairPhonePanel isShiftActive={isShiftActive} />
+          <PairPhonePanel isShiftActive={isShiftActive} onStatusChange={setPairConnected} />
         </Modal>
       )}
       {deleteTarget &&

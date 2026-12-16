@@ -427,7 +427,7 @@ const SHIFT_OPTIONS = [
   ['siang', 'Siang', '14:00–22:00']
 ];
 
-function ShiftSwitch({ value, onChange }) {
+function ShiftSwitch({ value, onChange, compact = false }) {
   const wrapRef = useRef(null);
   const btnRefs = useRef({});
   const [ind, setInd] = useState(null);
@@ -470,11 +470,15 @@ function ShiftSwitch({ value, onChange }) {
       role="group"
       aria-label="Filter shift"
       style={{ background: PAGE_BG }}
-      className="relative flex w-full min-h-12 sm:min-h-14 items-stretch gap-1 rounded-2xl p-1.5 sm:inline-flex sm:w-auto shadow-[var(--shadow-inset-hero)]"
+      className={`relative flex w-full items-stretch gap-1 sm:inline-flex sm:w-auto shadow-[var(--shadow-inset-hero)] ${
+        compact ? 'min-h-10 sm:min-h-11 rounded-xl p-1' : 'min-h-12 sm:min-h-14 rounded-2xl p-1.5'
+      }`}
     >
       <span
         aria-hidden="true"
-        className="absolute bottom-1.5 left-0 top-1.5 rounded-xl bg-[var(--royal-600)] shadow-[var(--shadow-indicator)]"
+        className={`absolute left-0 bg-[var(--royal-600)] shadow-[var(--shadow-indicator)] ${
+          compact ? 'bottom-1 top-1 rounded-lg' : 'bottom-1.5 top-1.5 rounded-xl'
+        }`}
         style={{
           width: ind?.w ?? 0,
           transform: `translateX(${ind?.x ?? 0}px)`,
@@ -493,11 +497,14 @@ function ShiftSwitch({ value, onChange }) {
             type="button"
             aria-pressed={active}
             onClick={() => onChange(val)}
-            className={`relative z-10 flex min-w-0 flex-1 flex-col items-center justify-center rounded-xl px-1.5 py-1.5 leading-tight outline-none transition-[color,background-color,transform] duration-200 active:scale-95 focus-visible:ring-2 focus-visible:ring-[color:var(--royal-300)] motion-reduce:transition-none sm:flex-none sm:px-5 ${active ? 'text-[var(--text-inverse)]' : 'text-[var(--text-main)]'
-              }`}
+            className={`relative z-10 flex min-w-0 flex-1 flex-col items-center justify-center leading-tight outline-none transition-[color,background-color,transform] duration-200 active:scale-95 focus-visible:ring-2 focus-visible:ring-[color:var(--royal-300)] motion-reduce:transition-none sm:flex-none ${
+              compact ? 'rounded-lg px-2.5 py-1 sm:px-3.5' : 'rounded-xl px-1.5 py-1.5 sm:px-5'
+            } ${active ? 'text-[var(--text-inverse)]' : 'text-[var(--text-main)]'}`}
           >
-            <span className="text-xs sm:text-sm font-semibold">{label}</span>
-            <span className={`whitespace-nowrap text-[10px] sm:text-[11px] tabular-nums transition-colors duration-200 ${active ? 'text-[color:var(--glass-text-soft)]' : 'text-[var(--text-muted-alt)]'}`}>{hint}</span>
+            <span className={compact ? 'text-xs font-semibold' : 'text-xs sm:text-sm font-semibold'}>{label}</span>
+            {!compact && (
+              <span className={`whitespace-nowrap text-[10px] sm:text-[11px] tabular-nums transition-colors duration-200 ${active ? 'text-[color:var(--glass-text-soft)]' : 'text-[var(--text-muted-alt)]'}`}>{hint}</span>
+            )}
           </button>
         );
       })}
@@ -1100,7 +1107,7 @@ export default function DashboardPage({
       : tableData;
 
     if (!sort.key) {
-      return [...rows].sort((a, b) => {
+      return rows.toSorted((a, b) => {
         const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
         const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
         if (tb !== ta) return tb - ta;
@@ -1110,7 +1117,7 @@ export default function DashboardPage({
     const col = DETAIL_COLUMNS.find((c) => c.key === sort.key);
     if (!col || col.noSort || typeof col.sort !== 'function') return rows;
 
-    return [...rows].sort((a, b) => {
+    return rows.toSorted((a, b) => {
       const av = col.sort(a);
       const bv = col.sort(b);
       const cmp =
@@ -1278,7 +1285,7 @@ export default function DashboardPage({
 
   // Cumulative Line Chart Data
   const lineChartData = useMemo(() => {
-    const list = [...filtered].sort((a, b) => (a.time || '').localeCompare(b.time || ''));
+    const list = filtered.toSorted((a, b) => (a.time || '').localeCompare(b.time || ''));
     if (list.length === 0) return null;
 
     let incAcc = 0;
@@ -1385,22 +1392,18 @@ export default function DashboardPage({
         {/* Glow latar mengikuti mouse; CSS variable diwariskan dari <section>. */}
         <div aria-hidden="true" className="hero-glow pointer-events-none absolute inset-0 rounded-[22px]" />
 
-        <div className="relative grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-[minmax(0,1fr)_28rem] xl:grid-cols-[minmax(0,1fr)_32rem] lg:items-stretch">
-          {/* Kiri: sapaan + kontrol filter */}
-          <div className="relative z-10 flex min-w-0 flex-col gap-4 sm:gap-6">
-            <div style={reveal(1, 10)}>
+        <div className="relative flex flex-col gap-4 sm:gap-5">
+          {/* Atas: waktu + sapaan di kiri, filter di kanan */}
+          <div className="relative z-10 flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end sm:justify-between" style={reveal(1, 10)}>
+            <div className="flex flex-col gap-2">
               <LiveClock icon={GreetIcon} />
-            </div>
-
-            <div className="flex flex-1 flex-col justify-center" style={reveal(1, 10)}>
-              <h1 className="space-y-0.5 sm:space-y-2.5 font-semibold tracking-tight leading-[1.15] break-words">
-                <span className="block text-base sm:text-3xl lg:text-4xl xl:text-5xl font-medium text-[color:var(--glass-text-soft)]">{greeting}</span>
-                <span className="block text-2xl sm:text-4xl lg:text-5xl xl:text-6xl">{fullName}</span>
+              <h1 className="space-y-0.5 font-semibold tracking-tight leading-[1.15] break-words">
+                <span className="block text-base sm:text-xl lg:text-2xl font-medium text-[color:var(--glass-text-soft)]">{greeting}</span>
+                <span className="block text-2xl sm:text-3xl lg:text-4xl">{fullName}</span>
               </h1>
             </div>
-
             {isOwner && (
-              <div className="mt-auto flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end" style={reveal(1, 10)}>
+              <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
                 <DateField value={selectedDate} onChange={setSelectedDate} />
                 {!lockedShift ? (
                   <ShiftSwitch value={selectedShift} onChange={setSelectedShift} />
@@ -1413,7 +1416,7 @@ export default function DashboardPage({
             )}
           </div>
 
-          {/* Kanan: ringkasan (kartu kaca) */}
+          {/* Tengah: ringkasan (3 kartu kaca sejajar) */}
           <div className="relative min-w-0">
             {/* Aksen bulat di belakang kartu (putih transparan, selaras dengan aksen lama) */}
             <div aria-hidden="true" className="pointer-events-none absolute inset-0">
@@ -1421,12 +1424,12 @@ export default function DashboardPage({
               <div className="absolute -bottom-20 left-6 h-52 w-52 rounded-full bg-[var(--glass-soft)]" />
             </div>
             {/* Metrik: kas bersih dominan, sisanya pendukung */}
-            <div className="relative grid grid-cols-2 gap-3">
+            <div className="relative grid grid-cols-2 gap-3 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]">
               <div
                 ref={tiltNet.ref}
                 onMouseMove={tiltNet.onMouseMove}
                 onMouseLeave={tiltNet.onMouseLeave}
-                className="col-span-2 min-h-[7.75rem] rounded-2xl bg-[var(--glass-subtle)] border border-[var(--glass-border)] backdrop-blur-xl shadow-[var(--shadow-glass-card)] p-3.5 sm:min-h-[8.5rem] sm:p-4"
+                className="col-span-2 lg:col-span-1 flex flex-col min-h-[7.75rem] rounded-2xl bg-[var(--glass-subtle)] border border-[var(--glass-border)] backdrop-blur-xl shadow-[var(--shadow-glass-card)] p-3.5 sm:min-h-[8.5rem] sm:p-4"
                 style={reveal(2, 12)}
               >
                 <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
@@ -1440,28 +1443,30 @@ export default function DashboardPage({
                   {rp(totalBersih)}
                 </p>
 
-                <p className="mt-3 text-xs text-[color:var(--glass-text-soft)] text-right">
-                  Keluar {pctKeluar}% dari pemasukan
-                </p>
-                <div
-                  className="mt-1.5 h-1.5 rounded-full bg-[var(--glass-line)] overflow-hidden"
-                  role="progressbar"
-                  aria-valuenow={pctKeluar}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-label={`Pengeluaran ${pctKeluar} persen dari pemasukan`}
-                >
-                  <div className="h-full rounded-full bg-[var(--text-inverse)]" style={grow(pctKeluar, 2)} />
-                </div>
-                <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 mt-2.5 text-xs text-[color:var(--glass-text-soft)] tabular-nums">
-                  <span className="flex items-center gap-1">
-                    <ArrowDownLeft className="w-3.5 h-3.5" aria-hidden="true" />
-                    Masuk {rp(totalMasuk)}
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
-                    Keluar {rp(totalKeluar)}
-                  </span>
+                <div className="mt-auto">
+                  <p className="mt-3 text-xs text-[color:var(--glass-text-soft)] text-right">
+                    Keluar {pctKeluar}% dari pemasukan
+                  </p>
+                  <div
+                    className="mt-1.5 h-1.5 rounded-full bg-[var(--glass-line)] overflow-hidden"
+                    role="progressbar"
+                    aria-valuenow={pctKeluar}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-label={`Pengeluaran ${pctKeluar} persen dari pemasukan`}
+                  >
+                    <div className="h-full rounded-full bg-[var(--text-inverse)]" style={grow(pctKeluar, 2)} />
+                  </div>
+                  <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 mt-2.5 text-xs text-[color:var(--glass-text-soft)] tabular-nums">
+                    <span className="flex items-center gap-1">
+                      <ArrowDownLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                      Masuk {rp(totalMasuk)}
+                    </span>
+                    <span className="flex items-center gap-1">
+                      <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+                      Keluar {rp(totalKeluar)}
+                    </span>
+                  </div>
                 </div>
               </div>
 
@@ -1476,7 +1481,7 @@ export default function DashboardPage({
                   <ArrowLeftRight className="w-4 h-4 text-[var(--text-inverse)]" aria-hidden="true" />
                   Transaksi
                 </p>
-                <p className="text-xl sm:text-2xl font-semibold tracking-tight tabular-nums mt-2">{filtered.length}</p>
+                <p className="text-[clamp(1.125rem,1.8vw,1.75rem)] font-semibold tracking-tight tabular-nums mt-2">{filtered.length}</p>
                 <div className="mt-auto pt-3">
                   <div
                     className="h-1.5 rounded-full bg-[var(--glass-line)] overflow-hidden"
@@ -1505,7 +1510,7 @@ export default function DashboardPage({
                   <Paperclip className="w-4 h-4 text-[var(--text-inverse)]" aria-hidden="true" />
                   Bukti nota
                 </p>
-                <p className="text-xl sm:text-2xl font-semibold tracking-tight tabular-nums mt-2">
+                <p className="text-[clamp(1.125rem,1.8vw,1.75rem)] font-semibold tracking-tight tabular-nums mt-2">
                   {bkCount}
                   <span className="text-sm sm:text-base text-[color:var(--glass-text-soft)]">/{filtered.length}</span>
                 </p>

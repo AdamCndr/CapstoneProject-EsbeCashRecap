@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDownLeft,
@@ -34,6 +34,33 @@ import {
 
 const glassCard =
   'rounded-2xl bg-[var(--glass-subtle)] border border-[var(--glass-border)] backdrop-blur-xl shadow-[var(--shadow-glass-card)] p-3 sm:p-4';
+// Subjudul satu baris: [ikon shift] Rabu, 16 Desember 2026 · 17:16 WIB
+function LiveClock({ Icon = Clock }) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const date = now.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const dateShort = now.toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+  const time = now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  const tz =
+    new Intl.DateTimeFormat('id-ID', { timeZoneName: 'short' }).formatToParts(now).find((x) => x.type === 'timeZoneName')?.value || '';
+  return (
+    <p className="flex min-w-0 flex-nowrap items-center gap-x-2 overflow-hidden whitespace-nowrap text-xs sm:text-sm xl:text-base text-[color:var(--glass-text-soft)] tabular-nums">
+      <Icon className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4 text-[var(--text-inverse)]" aria-hidden="true" />
+      <span className="hidden sm:inline">{date}</span>
+      <span className="sm:hidden">{dateShort}</span>
+      <span aria-hidden="true" className="text-[color:var(--glass-text-dim)]">
+        ·
+      </span>
+      <time dateTime={now.toISOString()}>
+        {time} {tz}
+      </time>
+    </p>
+  );
+}
+
 const heroBtn =
   'inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl bg-[var(--surface-app)] px-4 text-sm font-semibold text-[var(--text-main)] shadow-[var(--shadow-inset-hero)] outline-none transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[var(--shadow-inset-hero-hover)] active:translate-y-0 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[color:var(--ring-on-dark)] disabled:opacity-50 disabled:pointer-events-none motion-reduce:transition-none';
 
@@ -119,9 +146,9 @@ export default function CloseSessionPage({
     const list = !q
       ? sessionTransactions
       : sessionTransactions.filter((t) =>
-          `${t.id} ${t.title} ${t.category} ${t.paymentMethod} ${t.notes || ''}`.toLowerCase().includes(q),
-        );
-    return [...list].sort((a, b) => {
+        `${t.id} ${t.title} ${t.category} ${t.paymentMethod} ${t.notes || ''}`.toLowerCase().includes(q),
+      );
+    return list.toSorted((a, b) => {
       const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
       const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
       if (tb !== ta) return tb - ta;
@@ -238,32 +265,25 @@ export default function CloseSessionPage({
       {/* HERO TUTUP SESI */}
       <section
         style={{ background: 'var(--grad-hero)', ...reveal(0) }}
-        className="relative overflow-hidden rounded-3xl p-5 text-[var(--text-inverse)] shadow-[var(--shadow-hero)] sm:p-7"
+        className="relative overflow-hidden rounded-[22px] p-4 sm:p-5 lg:p-6 text-[var(--text-inverse)] shadow-[var(--shadow-royal-hero)]"
       >
-        <div className="relative flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-          <div className="space-y-3">
-            <div className="inline-flex items-center gap-2 rounded-full border border-[var(--glass-border)] bg-[var(--glass-subtle)] px-3 py-1 text-xs font-medium">
-              <ShiftIcon className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>
-                {`Sesi aktif · Shift ${effectiveShift === 'siang' ? 'Siang' : 'Pagi'} (${shiftHours[effectiveShift] || '06:00–14:00'} WIB)`}
-              </span>
+        <div className="relative grid gap-4 sm:gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] lg:items-center lg:gap-6">
+          {/* Kiri: judul, info sesi, lalu tombol aksi */}
+          <div className="relative z-10 flex min-w-0 flex-col gap-4 sm:gap-5">
+            <div className="min-w-0 space-y-1.5">
+              <h1 className="text-2xl leading-[1.15] font-semibold tracking-tight sm:text-3xl lg:text-4xl">
+                Tutup Sesi Shift
+              </h1>
+              <LiveClock Icon={ShiftIcon} />
             </div>
-
-            <div>
-              <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Tutup Sesi Shift</h1>
-              <p className="mt-1 text-sm text-[color:var(--glass-text-soft)]">
-                {`Rekap transaksi tunai & non-tunai yang dicatat oleh ${currentUser?.name || currentUser?.username || 'Kasir'} (${activeSession?.trx_date || todayISO()}).`}
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
               <button
                 type="button"
                 onClick={() => {
                   setNextShift(effectiveShift === 'pagi' ? 'siang' : 'pagi');
                   setConfirmOpen(true);
                 }}
-                className={heroBtn}
+                className={`${heroBtn} max-sm:w-full`}
               >
                 <Lock {...ico} className="h-4 w-4 text-[var(--royal-600)]" />
                 Tutup sesi shift
@@ -273,7 +293,7 @@ export default function CloseSessionPage({
                 <button
                   type="button"
                   onClick={onNavigateToForm}
-                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl border border-[var(--glass-border)] bg-[var(--glass-subtle)] px-4 text-sm font-medium text-[var(--text-inverse)] transition hover:bg-white/15 active:scale-[0.98]"
+                  className="inline-flex min-h-11 max-sm:w-full items-center justify-center gap-2 rounded-2xl border border-[var(--glass-border)] bg-[var(--glass-subtle)] px-4 text-sm font-medium text-[var(--text-inverse)] transition hover:bg-white/15 active:scale-[0.98]"
                 >
                   Catat transaksi
                 </button>
@@ -281,27 +301,27 @@ export default function CloseSessionPage({
             </div>
           </div>
 
-          {/* Kartu ringkas kanan */}
-          <div className="grid grid-cols-2 gap-3 sm:min-w-[340px]">
-            <div className={glassCard}>
-              <p className="flex items-center gap-1.5 text-xs text-[color:var(--glass-text-soft)]">
-                <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
+          {/* Kanan: kartu ringkas */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className={`${glassCard} flex flex-col`}>
+              <p className="flex items-center gap-2 text-xs text-[color:var(--glass-text-soft)]">
+                <Wallet className="h-4 w-4 text-[var(--text-inverse)]" aria-hidden="true" />
                 Kas bersih sesi
               </p>
-              <p className="mt-1.5 text-xl font-semibold tabular-nums sm:text-2xl">
+              <p className="mt-2 text-[clamp(1.125rem,1.8vw,1.75rem)] font-semibold tracking-tight tabular-nums">
                 {formatRupiah(stats.bersih)}
               </p>
-              <p className="mt-2 text-xs text-[color:var(--glass-text-soft)]">
+              <p className="mt-auto pt-3 text-xs text-[color:var(--glass-text-soft)]">
                 {stats.count} transaksi tercatat
               </p>
             </div>
 
-            <div className={glassCard}>
-              <p className="flex items-center gap-1.5 text-xs text-[color:var(--glass-text-soft)]">
-                <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+            <div className={`${glassCard} flex flex-col`}>
+              <p className="flex items-center gap-2 text-xs text-[color:var(--glass-text-soft)]">
+                <Clock className="h-4 w-4 text-[var(--text-inverse)]" aria-hidden="true" />
                 Arus kas sesi
               </p>
-              <div className="mt-1.5 space-y-1 text-xs">
+              <div className="mt-2 space-y-1 text-xs">
                 <p className="flex items-center justify-between gap-2 tabular-nums">
                   <span className="inline-flex items-center gap-1 text-[color:var(--glass-text-soft)]">
                     <ArrowDownLeft className="h-3 w-3 text-emerald-300" aria-hidden="true" />
@@ -410,9 +430,8 @@ export default function CloseSessionPage({
                         {trx.notes || '-'}
                       </td>
                       <td
-                        className={`py-3 pr-3 text-right font-semibold whitespace-nowrap tabular-nums ${
-                          isExp ? 'text-[var(--cash-out)]' : 'text-[var(--text-main)]'
-                        }`}
+                        className={`py-3 pr-3 text-right font-semibold whitespace-nowrap tabular-nums ${isExp ? 'text-[var(--cash-out)]' : 'text-[var(--text-main)]'
+                          }`}
                       >
                         {isExp ? '−' : '+'} {formatRupiah(trx.amount)}
                       </td>
@@ -624,4 +643,3 @@ export default function CloseSessionPage({
     </div>
   );
 }
-

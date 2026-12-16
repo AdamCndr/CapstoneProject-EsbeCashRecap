@@ -78,6 +78,30 @@ const SHIFT_META = {
 const QUICK_AMOUNTS = [5000, 10000, 20000, 50000, 100000];
 
 
+function LiveClock() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const date = now.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const time = now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  const tz =
+    new Intl.DateTimeFormat('id-ID', { timeZoneName: 'short' }).formatToParts(now).find((x) => x.type === 'timeZoneName')?.value || '';
+  const h = now.getHours();
+  const Icon = h >= 15 || h < 6 ? Sunset : Sun;
+  return (
+    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs sm:text-base text-[color:var(--glass-text-soft)] tabular-nums">
+      <Icon className="w-3.5 h-3.5 sm:w-5 sm:h-5 text-[var(--text-inverse)]" aria-hidden="true" />
+      <span>{date}</span>
+      <span aria-hidden="true" className="hidden sm:inline text-[color:var(--glass-text-dim)]">·</span>
+      <time dateTime={now.toISOString()} className="whitespace-nowrap">
+        {time} {tz}
+      </time>
+    </p>
+  );
+}
+
 // Animasi hover icon (sama dengan tombol di hero); elemen induk icon harus punya class `group`.
 const ICON_HOVER = 'transition-transform duration-200 group-hover:scale-110 group-hover:-rotate-6 motion-reduce:transition-none';
 const focusRing =
@@ -827,6 +851,8 @@ export default function TransactionFormPage({
   const tiltAmount = useTiltSurface({ enabled: true });
   const tiltShift = useTiltSurface({ enabled: true });
   useSmoothResize(tiltShift.ref);
+  const tiltCount = useTiltSurface({ enabled: true });
+  useSmoothResize(tiltCount.ref);
 
   const set = (key) => (e) => {
     const { value } = e.target;
@@ -993,8 +1019,8 @@ export default function TransactionFormPage({
         byMethod[key] += amt;
       }
     });
-    const latest = [...list]
-      .sort((a, b) => `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`))
+    const latest = list
+      .toSorted((a, b) => `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`))
       .slice(0, 6);
     return { income, expense, byMethod, latest, count: list.length };
   }, [transactions, currentShift]);
@@ -1023,30 +1049,31 @@ export default function TransactionFormPage({
         </div>
         <div aria-hidden="true" className="hero-glow pointer-events-none absolute inset-0 rounded-[22px]" />
 
-        <div className="relative grid grid-cols-1 gap-4 sm:gap-6 xl:grid-cols-[minmax(0,1fr)_42rem] xl:items-stretch">
-          {/* Kiri: judul halaman */}
-          <div className="relative z-10 flex min-w-0 flex-col gap-4 sm:gap-6">
-            <div className="flex flex-1 flex-col justify-center">
-              <h1 className="text-2xl leading-[1.15] font-semibold tracking-tight sm:text-4xl lg:text-5xl xl:text-6xl">
-                Catat Pendapatan Tunai
-              </h1>
+        <div className="relative flex flex-col gap-4 sm:gap-5">
+          {/* Atas: judul halaman + info sesi aktif & jam */}
+          <div className="relative z-10 flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <h1 className="order-2 sm:order-1 text-2xl leading-[1.15] font-semibold tracking-tight sm:text-3xl lg:text-4xl">
+              Catat Pendapatan Tunai
+            </h1>
+            <div className="order-1 sm:order-2 flex flex-col items-start sm:items-end gap-1.5">
+              <LiveClock />
             </div>
           </div>
 
-          {/* Kanan: dua kartu kaca dalam satu baris */}
-          <div className="relative grid min-w-0 grid-cols-2 gap-3">
+          {/* Bawah: tiga kartu kaca dalam satu baris */}
+          <div className="relative grid min-w-0 grid-cols-2 gap-3 lg:grid-cols-3">
             {/* Nominal */}
             <div
               ref={tiltAmount.ref}
               onMouseMove={tiltAmount.onMouseMove}
               onMouseLeave={tiltAmount.onMouseLeave}
-              className={`group ${glassCard} flex flex-col`}
+              className={`group ${glassCard} col-span-2 lg:col-span-1 flex flex-col`}
             >
               <p className="flex items-center gap-2 text-xs text-[color:var(--glass-text-soft)]">
                 <Wallet className={`h-4 w-4 text-[var(--text-inverse)] ${ICON_HOVER}`} aria-hidden="true" />
                 Nominal input
               </p>
-              <p className="mt-2 text-xl sm:text-2xl font-semibold tracking-tight break-words tabular-nums">
+              <p className="mt-2 text-[clamp(1.125rem,1.8vw,1.75rem)] font-semibold tracking-tight break-words tabular-nums">
                 {form.amount ? rp(form.amount) : 'Rp 0'}
               </p>
               <div className="mt-auto pt-3">
@@ -1070,7 +1097,7 @@ export default function TransactionFormPage({
               </div>
             </div>
 
-            {/* Shift */}
+            {/* Transaksi terakhir */}
             <div
               ref={tiltShift.ref}
               onMouseMove={tiltShift.onMouseMove}
@@ -1078,12 +1105,37 @@ export default function TransactionFormPage({
               className={`group ${glassCard} flex flex-col`}
             >
               <p className="flex items-center gap-2 text-xs text-[color:var(--glass-text-soft)]">
-                <ShiftIcon className={`h-4 w-4 text-[var(--text-inverse)] ${ICON_HOVER}`} aria-hidden="true" />
-                Shift kerja
+                <Clock className={`h-4 w-4 text-[var(--text-inverse)] ${ICON_HOVER}`} aria-hidden="true" />
+                Transaksi terakhir
               </p>
-              <p className="mt-2 text-xl sm:text-2xl font-semibold tracking-tight">{shiftMeta.label}</p>
+              <p className="mt-2 text-[clamp(1.125rem,1.8vw,1.75rem)] font-semibold tracking-tight tabular-nums">
+                {recap.latest[0] ? rp(recap.latest[0].amount) : 'Belum ada'}
+              </p>
               <p className="mt-auto pt-3 text-xs text-[color:var(--glass-text-soft)] tabular-nums">
-                {shiftMeta.range} WIB
+                {recap.latest[0]
+                  ? `${recap.latest[0].type === 'pengeluaran' ? 'Pengeluaran' : 'Pemasukan'} · ${recap.latest[0].time || '--:--'} WIB`
+                  : 'Belum ada transaksi di shift ini'}
+              </p>
+            </div>
+
+            {/* Transaksi shift ini */}
+            <div
+              ref={tiltCount.ref}
+              onMouseMove={tiltCount.onMouseMove}
+              onMouseLeave={tiltCount.onMouseLeave}
+              className={`group ${glassCard} flex flex-col`}
+            >
+              <p className="flex items-center gap-2 text-xs text-[color:var(--glass-text-soft)]">
+                <Wallet className={`h-4 w-4 text-[var(--text-inverse)] ${ICON_HOVER}`} aria-hidden="true" />
+                Transaksi shift ini
+              </p>
+              <p className="mt-2 text-[clamp(1.125rem,1.8vw,1.75rem)] font-semibold tracking-tight tabular-nums">
+                {recap.count}
+              </p>
+              <p className="mt-auto pt-3 flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-[color:var(--glass-text-soft)] tabular-nums">
+                <span>Masuk {rp(recap.income)}</span>
+                <span>·</span>
+                <span>Keluar {rp(recap.expense)}</span>
               </p>
             </div>
           </div>
