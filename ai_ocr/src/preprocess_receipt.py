@@ -55,6 +55,12 @@ class ReceiptPreprocessor:
         # Nilai rendah (< 50) menandakan gambar sangat buram -> bisa memicu peringatan input manual
         return float(cv2.Laplacian(gray_image, cv2.CV_64F).var())
 
+    def process_pil(self, pil_image: Image.Image, mode: str = "llm_ready") -> dict:
+        """Memproses objek PIL.Image langsung di memori tanpa menulis file sementara."""
+        rgb = ImageOps.exif_transpose(pil_image).convert("RGB")
+        img = cv2.cvtColor(np.array(rgb), cv2.COLOR_RGB2BGR)
+        return self._process_bgr(img, mode=mode)
+
     def process(self, image_path: str, mode: str = "ocr_clean") -> dict:
         """
         mode:
@@ -64,6 +70,9 @@ class ReceiptPreprocessor:
           - 'binary'       : Hitam-putih tegas dengan adaptive threshold
         """
         img = self.load_image_bgr(str(image_path))
+        return self._process_bgr(img, mode=mode)
+
+    def _process_bgr(self, img: np.ndarray, mode: str = "ocr_clean") -> dict:
         resized = self.resize_maintain_aspect(img)
         gray = cv2.cvtColor(resized, cv2.COLOR_BGR2GRAY)
         blur_score = self.check_blur_score(gray)

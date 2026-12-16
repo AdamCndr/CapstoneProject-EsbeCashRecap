@@ -1,0 +1,14 @@
+.git
+.gitignore
+.worktrees
+node_modules
+frontend
+backend
+docs
+ai_ocr/venv
+ai_ocr/data
+ai_ocr/tests
+ai_ocr/.env
+**/__pycache__
+**/*.pyc
+*.bundle

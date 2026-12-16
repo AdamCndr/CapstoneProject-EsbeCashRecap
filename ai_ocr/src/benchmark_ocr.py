@@ -1,6 +1,7 @@
 import argparse
 import json
 import os
+import re
 import time
 from pathlib import Path
 from typing import Optional, Dict, Any, List
@@ -10,13 +11,40 @@ from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 from pydantic import BaseModel, Field
-from rapidocr import RapidOCR
 
-from preprocess_receipt import ReceiptPreprocessor
-from receipt_parser import parse_rapidocr_result, extract_tanggal_iso
+try:
+    from rapidocr import RapidOCR
+except ImportError:
+    from rapidocr_onnxruntime import RapidOCR
+
+try:
+    from .preprocess_receipt import ReceiptPreprocessor
+    from .receipt_parser import parse_rapidocr_result, extract_tanggal_iso
+except ImportError:
+    from preprocess_receipt import ReceiptPreprocessor
+    from receipt_parser import parse_rapidocr_result, extract_tanggal_iso
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
+
+
+def sanitize_ocr_text(raw_text: str) -> str:
+    """Menyamarkan PII pelanggan (nama, PAN, nomor rekening bermasker) sebelum disimpan ke CSV."""
+    if not raw_text:
+        return ""
+    text = raw_text
+    text = re.sub(
+        r"(?i)(Sumber\s*Dana|Source\s*of\s*Fund|Dari|Beneficiary\s*Name|Nama\s*Pengirim)\s*[:|]\s*[^|]+",
+        lambda m: f"{m.group(1)} | [REDACTED_NAME]",
+        text,
+    )
+    text = re.sub(
+        r"(?i)(Customer\s*PAN|PAN)\s*[:|]?\s*[0-9xX*•\- ]{4,}",
+        lambda m: f"{m.group(1)} [REDACTED_PAN]",
+        text,
+    )
+    text = re.sub(r"[*•xX]{3,}\s*\d{2,6}", "[REDACTED_ACC]", text)
+    return text
 
 
 class ReceiptSchema(BaseModel):
@@ -106,7 +134,7 @@ class OCRBenchmark:
                 "m1_id": parsed["id_transaksi"],
                 "m1_sumber": parsed["sumber_pembayaran"],
                 "m1_latency": latency,
-                "m1_raw_text": grouped_text.replace("\n", " | "),
+                "m1_raw_text": sanitize_ocr_text(grouped_text.replace("\n", " | ")),
                 "m1_error": None,
             }
         except Exception as exc:
@@ -211,6 +239,13 @@ class OCRBenchmark:
         pd.DataFrame(records).to_csv(self.output_csv_path, index=False)
 
     def evaluate(self, method: str = "both", limit: Optional[int] = None, resume: bool = False):
+        if not self.images_dir.exists() or not self.images_dir.is_dir():
+            print(
+                f"[PERINGATAN] Folder gambar tidak ditemukan: {self.images_dir}\n"
+                "Letakkan sampel gambar struk di folder tersebut atau gunakan argumen --images-dir <PATH_FOLDER>."
+            )
+            return
+
         valid_exts = {".jpg", ".jpeg", ".png", ".webp"}
         image_files = sorted([p for p in self.images_dir.iterdir() if p.suffix.lower() in valid_exts])
 
@@ -293,6 +328,12 @@ class OCRBenchmark:
         matched_gt = res_df[res_df["gt_nominal"].notna()]
         valid_id_df = res_df[res_df["gt_status_id_ref"] == "VALID"]
 
+        summary: Dict[str, Any] = {
+            "total_processed": int(len(res_df)),
+            "matched_ground_truth": int(len(matched_gt)),
+            "rapid_mode": self.rapid_mode,
+            "gemini_model": self.gemini_model,
+        }
         print("\n=== RINGKASAN HASIL BENCHMARK ===")
         print(f"Total gambar diproses : {len(res_df)} | Cocok Ground Truth: {len(matched_gt)}")
         if not matched_gt.empty:
@@ -301,23 +342,43 @@ class OCRBenchmark:
                 acc_m1_tgl = matched_gt["m1_tanggal_match"].mean() * 100
                 acc_m1_sbr = matched_gt["m1_sumber_match"].mean() * 100
                 id_m1 = (valid_id_df["m1_id_match"].dropna().mean() * 100) if not valid_id_df.empty else 0.0
+                lat_m1 = float(res_df["m1_latency"].mean())
+                summary["method_1_rapidocr"] = {
+                    "nominal_acc_pct": round(acc_m1_nom, 2),
+                    "tanggal_acc_pct": round(acc_m1_tgl, 2),
+                    "sumber_acc_pct": round(acc_m1_sbr, 2),
+                    "id_acc_pct": round(id_m1, 2),
+                    "avg_latency_s": round(lat_m1, 3),
+                }
                 print(
                     f"Metode 1 (RapidOCR + Spatial Parser, {self.rapid_mode}) : "
                     f"Nominal={acc_m1_nom:.1f}% | Tanggal={acc_m1_tgl:.1f}% | "
                     f"Sumber={acc_m1_sbr:.1f}% | ID(VALID={len(valid_id_df)})={id_m1:.1f}% | "
-                    f"Latensi={res_df['m1_latency'].mean():.2f}s"
+                    f"Latensi={lat_m1:.2f}s"
                 )
             if method in {"both", "gemini"}:
                 acc_m2_nom = matched_gt["m2_nominal_match"].mean() * 100
                 acc_m2_tgl = matched_gt["m2_tanggal_match"].mean() * 100
                 acc_m2_sbr = matched_gt["m2_sumber_match"].mean() * 100
                 id_m2 = (valid_id_df["m2_id_match"].dropna().mean() * 100) if not valid_id_df.empty else 0.0
+                lat_m2 = float(res_df["m2_latency"].mean())
+                summary["method_2_gemini"] = {
+                    "nominal_acc_pct": round(acc_m2_nom, 2),
+                    "tanggal_acc_pct": round(acc_m2_tgl, 2),
+                    "sumber_acc_pct": round(acc_m2_sbr, 2),
+                    "id_acc_pct": round(id_m2, 2),
+                    "avg_latency_s": round(lat_m2, 3),
+                }
                 print(
                     f"Metode 2 ({self.gemini_model}) : "
                     f"Nominal={acc_m2_nom:.1f}% | Tanggal={acc_m2_tgl:.1f}% | "
                     f"Sumber={acc_m2_sbr:.1f}% | ID(VALID={len(valid_id_df)})={id_m2:.1f}% | "
-                    f"Latensi={res_df['m2_latency'].mean():.2f}s"
+                    f"Latensi={lat_m2:.2f}s"
                 )
+            summary_path = self.output_csv_path.parent / "benchmark_summary.json"
+            with open(summary_path, "w", encoding="utf-8") as f:
+                json.dump(summary, f, indent=2, ensure_ascii=False)
+            print(f"Ringkasan JSON tersimpan di: {summary_path}")
         else:
             print("[PERINGATAN] Tidak ada baris yang cocok dengan ground truth. Jalankan build_image_mapping.py terlebih dahulu.")
         print(f"\nLaporan lengkap tersimpan di: {self.output_csv_path}")

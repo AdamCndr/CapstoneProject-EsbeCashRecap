@@ -1,90 +1,89 @@
-# OCR Esbe Cash Recap
+# AI Extraction Service (`ai_ocr`) — Esbe Cash Recap
 
-Express mengirim gambar ke FastAPI. RapidOCR membaca tulisan, lalu fungsi `read_receipt` mengubah tulisan itu menjadi kolom transaksi. Express memeriksa kemungkinan duplikat dan menyiapkan draf untuk kasir.
+Layanan ekstraksi bukti pembayaran berbasis **FastAPI** untuk tim Capstone ASAH 2026 (`A26-CS191`). Service ini menerima gambar bukti QRIS atau transfer bank dari Backend Express melalui `POST /extract`, lalu mengembalikan data terstruktur beserta confidence score dan hash anti-duplikat sesuai [docs/API_CONTRACT.md](../docs/API_CONTRACT.md).
 
-## Jalankan di Windows
+---
 
-Dari folder utama proyek, siapkan dependensi dengan `uv` dan Python 3.14. Buat virtual environment jika folder `ai_ocr/venv` belum ada.
+## 1. Arsitektur Pipeline Ekstraksi (`POST /extract`)
+
+1. **Validasi & Keamanan (`verify_api_key`)**
+   - Memeriksa header `X-API-Key` (wajib cocok ketika `ENV=production`).
+   - Memvalidasi ukuran file (maksimal 5 MB) dan format gambar (`JPEG`, `PNG`, `WEBP`).
+2. **Image Hashing (`image_hashing.py`)**
+   - Menghitung `image_sha256` (deteksi file identik) dan `image_phash` (64-bit dHash 16-karakter hex untuk deteksi duplikat meski gambar di-resize atau dikompres ulang).
+3. **Preprocessing (`ReceiptPreprocessor`)**
+   - Normalisasi orientasi EXIF, resize (`target_width=1000`), serta deteksi blur (`is_blurry`).
+4. **OCR Spasial (`RapidOCR` + `receipt_parser.py`)**
+   - Mengekstrak teks, koordinat bounding box, dan skor OCR (`extract_rapidocr_items`), lalu mengelompokkan teks per baris (`group_lines_from_rapidocr`).
+5. **Ekstraksi Deterministik + Model ML (`.joblib`)**
+   - **Rule-based (`read_receipt`)**: mengekstrak `amount`, `transaction_time` (WIB `+07:00`), `transaction_id`, dan `source` dengan aturan *No Guessing*.
+   - **`nominal_ranker.joblib` (`MLP_NeuralNet`)**: memilih kandidat nominal terbaik jika rule-based belum menemukannya (`prob >= 0.75`) dan mengkalibrasi `confidence.amount`.
+   - **`sumber_classifier.joblib` (`LogisticRegression`)**: memprediksi bank/e-wallet pengirim (`prob >= 0.45`) jika rule-based kosong.
+6. **Conditional Gemini Vision Fallback (`llm_fallback.py`)**
+   - Dipicu hanya jika `ENABLE_LLM_FALLBACK=true` dengan `GEMINI_API_KEY` aktif **dan** `amount` kosong, gambar buram (`is_blurry`), atau `confidence.amount < OCR_CONFIDENCE_THRESHOLD` (default `0.7`).
+   - Menggunakan model `gemini-3.5-flash-lite` dengan batas timeout (`LLM_TIMEOUT_SEC`) dan penanganan error kuota (`429`/`503`/`504`).
+
+---
+
+## 2. Ringkasan Evaluasi Model (298 Sampel Tersanitasi)
+
+Sumber laporan: [model_comparison_report.json](data/output/model_comparison_report.json) dan [benchmark_results.csv](data/output/benchmark_results.csv).
+
+- **RapidOCR + Spatial Parser:** Nominal `97.32%` | Tanggal `70.81%` | Sumber `72.82%` | ID Transaksi (`VALID`) `70.09%` | Rata-rata latensi `2.02s`.
+- **`sumber_classifier.joblib` (`LogisticRegression`):** CV Accuracy `98.31%`, Test Accuracy `96.67%`, Macro F1 `95.71%` (dibanding `Baseline_Regex` `55.00%`).
+- **`nominal_ranker.joblib` (`MLP_NeuralNet`):** GKF5 OOF Top-1 `96.88%`, Test Top-1 Accuracy `96.55%`, Test Candidate F1 `98.16%`.
+
+> **Artefak Model:** `ai_ocr/models/nominal_ranker.joblib` & `ai_ocr/models/sumber_classifier.joblib` (dilatih pada `scikit-learn==1.10.0`).
+
+---
+
+## 3. Menjalankan Secara Lokal (Windows)
+
+Dari folder root `CapstoneProject-EsbeCashRecap`:
 
 ```powershell
 uv venv --python 3.14 ai_ocr/venv
 uv pip install --python ai_ocr/venv/Scripts/python.exe -r ai_ocr/requirements-local.txt
 ```
 
-Mulai layanan OCR dari folder utama proyek.
+Salin [ai_ocr/.env.example](.env.example) menjadi `ai_ocr/.env`, sesuaikan `GEMINI_API_KEY` dan `AI_SERVICE_API_KEY`, lalu jalankan server:
 
 ```powershell
-.\ai_ocr\venv\Scripts\python.exe -m uvicorn ai_ocr.src.api:app --host 127.0.0.1 --port 8000
+.\ai_ocr\venv\Scripts\python.exe -m uvicorn ai_ocr.src.api:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-Buka [halaman uji FastAPI](http://127.0.0.1:8000/docs). Pilih **POST /extract**, klik **Try it out**, pilih gambar JPG, PNG, atau WebP maksimal 5 MB, lalu klik **Execute**. Lihat `data.amount`, `data.transaction_time`, dan `data.transaction_id`. Nomor referensi berupa teks agar nol di depannya tetap ada. Kolom yang tidak dikenali berisi `null`.
+Cek health & Swagger UI:
+- `GET http://127.0.0.1:8000/health`
+- `http://127.0.0.1:8000/docs`
 
-Untuk tangkapan layar GoPay, buka **Show more** sebelum mengambil gambar agar rincian waktu dan nomor referensi terlihat. Jika nominal, waktu, dan referensi semuanya belum terbaca, `/extract` merespons dengan `422 UNREADABLE_PROOF`.
-
-## Hubungkan Express
-
-Atur alamat berikut di `backend/.env`, kemudian mulai atau restart Express.
-
-```dotenv
-AI_SERVICE_URL=http://127.0.0.1:8000
+### Menjalankan Unit & API Tests
+```powershell
+.\ai_ocr\venv\Scripts\python.exe -m unittest discover -s ai_ocr/tests -t . -v
 ```
 
-Untuk mengetes API Express dari komputer, kirim permintaan `POST /transactions/extract` dengan token login dan file gambar pada kolom `file` dalam form-data. Hasilnya ada di `data.draft`. Di aplikasi kasir, foto dari HP yang sudah dipasangkan muncul di **Konfirmasi OCR** ketika frontend memakai `VITE_USE_MOCK=false`.
+### Melatih Ulang Model & Menjalankan Benchmark
+```powershell
+# Retrain .joblib dari CSV tersanitasi
+.\ai_ocr\venv\Scripts\python.exe ai_ocr\src\train_models.py
 
-Untuk backend yang dihosting, isi `AI_SERVICE_URL` dengan alamat HTTPS layanan OCR yang bisa dijangkau Express. Atur nilai `AI_SERVICE_API_KEY` yang sama pada kedua layanan. Express mengirim nilai itu di header `X-API-Key` dan FastAPI memeriksanya.
-
-## Deploy OCR ke Vercel dan hubungkan ke produksi
-
-OCR berjalan sebagai project Vercel terpisah dari frontend dan backend. Vercel menjalankan FastAPI sebagai Python Function, jadi jangan menjalankan `uvicorn` sebagai Start Command.
-
-### Siapkan project OCR
-
-Sebelum deploy, siapkan konfigurasi Python Vercel di folder `ai_ocr`:
-
-- Entrypoint FastAPI adalah `src.api:app`, misalnya melalui `pyproject.toml`:
-
-  ```toml
-  [tool.vercel]
-  entrypoint = "src.api:app"
-  ```
-
-- Vercel mengenali `requirements.txt` atau `pyproject.toml`, bukan `requirements-local.txt`. Buat manifest dependency khusus produksi yang hanya mencakup FastAPI, `python-multipart`, Pillow, dan `rapidocr-onnxruntime`. `requirements.txt` yang ada saat ini mencakup dependency benchmark/pelatihan, jadi jangan gunakan tanpa memisahkan dependency tersebut terlebih dahulu.
-
-### Deploy
-
-1. Di Vercel, buat project baru dari repository ini dan pilih **Root Directory** `ai_ocr`.
-2. Pastikan konfigurasi Python dan dependency produksi sudah terdeteksi, lalu deploy.
-3. Tambahkan `AI_SERVICE_API_KEY` pada **Settings → Environment Variables** project OCR. Gunakan secret acak yang kuat; jangan masukkan key ke Git atau frontend.
-4. Setelah deploy, uji `https://<domain-ocr>/health`. Respons yang diharapkan berisi `success: true` dan `data.status: "ok"`.
-
-### Hubungkan backend produksi
-
-Pada project backend Vercel, buka **Settings → Environment Variables**, lalu atur:
-
-```dotenv
-AI_SERVICE_URL=https://<domain-ocr>
-AI_SERVICE_API_KEY=<secret-yang-sama-dengan-project-ocr>
-AI_SERVICE_TIMEOUT_MS=30000
+# Benchmark ulang (memerlukan folder gambar struk & GEMINI_API_KEY)
+.\ai_ocr\venv\Scripts\python.exe ai_ocr\src\benchmark_ocr.py --images-dir ai_ocr\data\sampel_struk --method both --limit 50 --gemini-model gemini-3.5-flash-lite
 ```
 
-`AI_SERVICE_URL` adalah URL dasar tanpa `/extract`; backend akan menambahkan `/health` atau `/extract` sendiri. Pilih environment **Production** (dan **Preview** jika diperlukan), lalu redeploy backend. Frontend tetap memakai `VITE_API_URL` yang menunjuk ke backend; jangan arahkan browser langsung ke OCR atau menaruh API key di `VITE_*`.
+---
 
-### Verifikasi
+## 4. Deployment Production (Render Docker)
 
-1. Pastikan `GET https://<domain-ocr>/health` berhasil.
-2. Uji unggah bukti dari web production. Frontend memanggil `POST /transactions/extract` pada backend, lalu backend meneruskan gambar ke OCR.
-3. Jika gagal, periksa log di kedua project Vercel. Python Function memiliki batas ukuran bundel; dependency ONNX/RapidOCR dapat membuat bundel terlalu besar atau startup lambat. Jika deployment atau pemrosesan tidak memenuhi batas Vercel, deploy layanan FastAPI yang sama sebagai Web Service di Render atau host ASGI lain, lalu gunakan URL host tersebut sebagai `AI_SERVICE_URL`.
+Karena runtime OpenCV + ONNX Runtime + `scikit-learn` melebihi batas ukuran serverless Vercel Hobby, layanan `ai_ocr` di-deploy sebagai container Docker di **Render** menggunakan:
+- [Dockerfile](Dockerfile) (`python:3.12-slim` + pre-download model ONNX RapidOCR)
+- [requirements-prod.txt](requirements-prod.txt)
+- [../render.yaml](../render.yaml) (`healthCheckPath: /health`)
 
-## Pelajari dari satu fungsi
+### Variabel Environment Production
+- `ENV=production`
+- `AI_SERVICE_API_KEY=<secret-yang-sama-dengan-backend-vercel>`
+- `GEMINI_API_KEY=<google-ai-studio-api-key>`
+- `GEMINI_MODEL=gemini-3.5-flash-lite`
+- `ENABLE_LLM_FALLBACK=true`
 
-1. [`AiOcrService.js`](../backend/src/services/AiOcrService.js) membuat `FormData`, memasukkan gambar dengan nama `file`, lalu memanggil `/extract`.
-2. [`api.py`](src/api.py) menerima `file: UploadFile`. `Image.open` membuka isi file sebagai gambar. `ocr(photo)` membaca teks. `read_receipt(lines)` menghasilkan data yang dikirim kembali ke Express.
-3. [`receipt_fields.py`](src/receipt_fields.py) mencari label struk yang umum, seperti **Total Bayar** dan **No. Referensi**. Fungsi ini juga menulis tanggal numerik yang terbaca sebagai waktu WIB.
-
-Coba fungsi Python ini dulu. Ubah angka total atau hapus barisnya, lalu lihat bagaimana nilai `amount` berubah.
-
-```pycon
->>> from ai_ocr.src.receipt_fields import read_receipt
->>> read_receipt(["Total Bayar Rp31.000"])["amount"]
-31000
-```
+Setelah service Render aktif, atur `AI_SERVICE_URL` dan `AI_SERVICE_API_KEY` pada project Backend di Vercel, lalu redeploy Backend.

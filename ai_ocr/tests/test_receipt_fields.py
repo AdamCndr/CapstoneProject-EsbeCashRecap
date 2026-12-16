@@ -15,6 +15,24 @@ class ReceiptFieldsTest(unittest.TestCase):
         self.assertEqual(result["source"], "transfer")
         self.assertIsNone(result["transaction_id"])
 
+    def test_bca_transfer_uses_summary_amount_when_amount_label_is_unreadable(self):
+        result = read_receipt([
+            "BCA", "Transfer Successful", "01 Dec 2026 19:29:31",
+            "IDR - 33,500.00", "Beneficiary Name", "AURELIA DAVINA",
+            "Beneficiary Account No.", "180-202-0664",
+            "Fee", "IDR 2,500.00", 
+        ])
+
+        self.assertEqual(result["amount"], 33500)
+
+    def test_bca_summary_amount_stays_unreadable_when_multiple_values_precede_beneficiary(self):
+        result = read_receipt([
+            "Transfer Successful", "IDR 33,500.00", "IDR 2,500.00",
+            "Beneficiary Name", "AURELIA DAVINA",
+        ])
+
+        self.assertIsNone(result["amount"])
+
     def test_transfer_datetime_with_ocr_spaces_removed(self):
         for timestamp in ("01Dec202619:22:03", "01 Dec 2026 19:22:03"):
             with self.subTest(timestamp=timestamp):
