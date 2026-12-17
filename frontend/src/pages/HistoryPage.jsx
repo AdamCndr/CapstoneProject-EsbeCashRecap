@@ -25,6 +25,7 @@ import {
 import { formatRupiah } from '../data/mockData';
 import { useTiltSurface } from '../hooks/useTiltSurface';
 import { useMouseGlow } from '../hooks/useMouseGlow';
+import OrbField, { OrbStyle, useOrbParallax, useOrbPulse } from '../components/ui/HeroOrbs';
 import { useSmoothResize } from '../hooks/useSmoothResize';
 import ColumnFilterSelect from '../components/ui/ColumnFilterSelect';
 import EmptyNote from '../components/ui/EmptyNote';
@@ -444,7 +445,7 @@ function ScopeOption({ checked, onSelect, title, meta, children }) {
   );
 }
 
-function ExportModal({ open, onClose, transactions, viewRows, viewDetail, viewSlug, defaultDay }) {
+export function ExportModal({ open, onClose, transactions, viewRows, viewDetail, viewSlug, defaultDay }) {
   const [mounted, setMounted] = useState(false);
   const [shown, setShown] = useState(false);
   const dialogRef = useRef(null);
@@ -591,7 +592,7 @@ function ExportModal({ open, onClose, transactions, viewRows, viewDetail, viewSl
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-transparent p-4 backdrop-blur-[2px]"
+      className="modal-backdrop-smooth fixed inset-0 z-50 flex items-center justify-center bg-transparent p-4 backdrop-blur-[2px]"
       style={{ opacity: shown ? 1 : 0, transition: noMotion ? 'none' : 'opacity 180ms ease' }}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -871,6 +872,28 @@ function ExportModal({ open, onClose, transactions, viewRows, viewDetail, viewSl
   );
 }
 
+const HERO_ORBS = [
+  { className: '-left-28 -bottom-44 h-72 w-72', fillClass: 'bg-[var(--glass-soft)]', depth: 0.5, drift: 'b', dur: 28, phase: 9, delay: 200 },
+  { className: 'right-[34%] -bottom-32 h-64 w-64', fillClass: 'bg-[var(--glass-line)]', depth: 0.4, alpha: 0.3, drift: 'c', dur: 35, phase: 17, delay: 300 },
+  { className: 'left-[22%] -top-6 h-20 w-20', fillClass: 'bg-[var(--glass-soft)]', depth: 0.9, alpha: 0.7, drift: 'a', dur: 21, phase: 4, delay: 400 },
+  { className: 'left-[44%] -bottom-6 h-14 w-14', fillClass: 'bg-[var(--glass-line)]', depth: 1.2, alpha: 0.6, drift: 'c', dur: 16, phase: 12, delay: 520 },
+  { className: 'hidden sm:block left-[14%] top-[10%] h-1.5 w-1.5', fillClass: 'bg-[var(--glass-line)]', depth: 2.6, drift: 'twinkle', dur: 5, phase: 1, delay: 1000 },
+  { className: 'hidden sm:block left-[38%] top-[30%] h-2 w-2', fillClass: 'bg-[var(--glass-line)]', depth: 2.2, drift: 'twinkle', dur: 7, phase: 4, delay: 1100 },
+  { className: 'hidden sm:block left-[8%] bottom-[10%] h-2.5 w-2.5', fillClass: 'bg-[var(--glass-line)]', depth: 2, drift: 'rise', dur: 12, phase: 2, delay: 900 },
+  { className: 'hidden sm:block left-[20%] bottom-[6%] h-2 w-2', fillClass: 'bg-[var(--glass-line)]', depth: 1.8, drift: 'rise', dur: 16, phase: 9, delay: 1000 },
+  { className: 'hidden sm:block left-[34%] bottom-[18%] h-1.5 w-1.5', fillClass: 'bg-[var(--glass-line)]', depth: 2.4, drift: 'rise', dur: 14, phase: 6, delay: 1100 },
+  { className: 'hidden sm:block left-[48%] bottom-[8%] h-3 w-3', fillClass: 'bg-[var(--glass-line)]', depth: 1.6, drift: 'rise', dur: 20, phase: 13, delay: 1200 },
+  { className: 'hidden sm:block left-[60%] bottom-[14%] h-2 w-2', fillClass: 'bg-[var(--glass-line)]', depth: 2, drift: 'rise', dur: 17, phase: 4, delay: 1300 },
+];
+
+const HERO_CARD_ORBS = [
+  { className: '-top-16 -right-14 h-56 w-56', fillClass: 'bg-[var(--glass-line)]', depth: 1, drift: 'a', dur: 22, phase: 6, delay: 340, pulse: true },
+  { className: '-bottom-20 left-6 h-52 w-52', fillClass: 'bg-[var(--glass-soft)]', depth: 1.5, drift: 'c', dur: 19, phase: 3, delay: 440 },
+  { className: '-top-6 left-[45%] h-16 w-16', fillClass: 'bg-[var(--glass-soft)]', depth: 1.1, alpha: 0.7, drift: 'b', dur: 24, phase: 10, delay: 560 },
+  { className: '-bottom-6 right-[12%] h-20 w-20', fillClass: 'bg-[var(--glass-line)]', depth: 1.3, alpha: 0.6, drift: 'a', dur: 20, phase: 14, delay: 640 },
+  { className: 'hidden sm:block top-[44%] -right-2 h-2.5 w-2.5', fillClass: 'bg-[var(--glass-line)]', depth: 2, drift: 'float', dur: 13, phase: 5, delay: 900 },
+];
+
 export default function HistoryPage({
   transactions,
   userRole = 'Pemilik',
@@ -924,6 +947,9 @@ export default function HistoryPage({
   const tiltTrx = useTiltSurface({ enabled: settled });
   const tiltNota = useTiltSurface({ enabled: settled });
   const heroGlow = useMouseGlow({ size: 420, opacity: 0.12 });
+  // Lingkaran dekoratif hero: parallax mouse + riak tipis saat data/filter berubah.
+  const orbs = useOrbParallax();
+  const orbPulse = useOrbPulse(`${dateMode}|${selectedDay}|${filterShift}|${filterType}|${filterMethod}|${onlyDuplicates}`);
   useSmoothResize(tiltNet.ref);
   useSmoothResize(tiltTrx.ref);
   useSmoothResize(tiltNota.ref);
@@ -1217,13 +1243,14 @@ export default function HistoryPage({
       {/* HERO */}
       <section
         ref={heroGlow.ref}
-        onMouseMove={heroGlow.onMouseMove}
-        onMouseLeave={heroGlow.onMouseLeave}
+        onMouseMove={(e) => { heroGlow.onMouseMove(e); orbs.onMouseMove(e); }}
+        onMouseLeave={(e) => { heroGlow.onMouseLeave(e); orbs.onMouseLeave(e); }}
         className="relative overflow-hidden rounded-[22px] p-4 text-[var(--text-inverse)] shadow-[var(--shadow-royal-hero)] sm:p-5 lg:p-6"
         style={{ background: 'var(--grad-hero)', ...reveal(0) }}
         aria-label="Riwayat transaksi"
       >
-        <div className="pointer-events-none absolute -bottom-48 -left-32 h-80 w-80 rounded-full bg-[var(--glass-soft)]" />
+        <OrbStyle />
+        <OrbField layerRef={orbs.register} orbs={HERO_ORBS} />
         {/* Glow latar mengikuti mouse; CSS variable diwariskan dari <section>. */}
         <div aria-hidden="true" className="hero-glow pointer-events-none absolute inset-0 rounded-[22px]" />
 
@@ -1237,20 +1264,15 @@ export default function HistoryPage({
             </div>
 
             <div className="mt-auto flex flex-wrap items-center gap-3" style={reveal(1, 10)}>
-              {onNavigateToForm && (
-                <button type="button" onClick={onNavigateToForm} className={heroBtn}>
-                  <Plus {...ico} />
-                  Catat Pendapatan Tunai
-                </button>
-              )}
+              <button type="button" onClick={() => setExportOpen(true)} className={heroBtn}>
+                <Download {...ico} />
+                Ekspor Data
+              </button>
             </div>
           </div>
 
           <div className="relative">
-            <div aria-hidden="true" className="pointer-events-none absolute inset-0">
-              <div className="absolute -right-14 -top-16 h-56 w-56 rounded-full bg-[var(--glass-line)]" />
-              <div className="absolute -bottom-20 left-6 h-52 w-52 rounded-full bg-[var(--glass-soft)]" />
-            </div>
+            <OrbField layerRef={orbs.register} orbs={HERO_CARD_ORBS} pulse={orbPulse} />
             <div className="relative grid grid-cols-2 gap-3 sm:grid-cols-3 lg:w-[34rem] xl:w-[40rem]">
               {/* Ringkasan mengikuti hasil filter, jadi angka dan bar ikut bergerak saat filter diubah */}
               <div
@@ -1395,15 +1417,15 @@ export default function HistoryPage({
                       type="button"
                       onClick={() => setOpenFolderId(isOpen ? null : folder.id)}
                       className={`group flex w-full cursor-pointer flex-wrap items-center justify-between gap-4 rounded-2xl border p-4 text-left transition-all duration-200 ${isOpen
-                          ? 'border-[color:var(--royal-500)] bg-[var(--royal-50)] shadow-sm'
-                          : 'border-[var(--border-default)] bg-[var(--surface-card)] hover:border-[color:var(--royal-300)] hover:bg-[var(--surface-muted)]'
+                        ? 'border-[color:var(--royal-500)] bg-[var(--royal-50)] shadow-sm'
+                        : 'border-[var(--border-default)] bg-[var(--surface-card)] hover:border-[color:var(--royal-300)] hover:bg-[var(--surface-muted)]'
                         } ${focusRing}`}
                     >
                       <div className="flex min-w-0 items-center gap-3.5">
                         <span
                           className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-colors ${isOpen
-                              ? 'bg-[var(--royal-600)] text-[var(--text-inverse)]'
-                              : 'bg-[var(--royal-50)] text-[var(--royal-600)] group-hover:bg-[var(--royal-600)] group-hover:text-[var(--text-inverse)]'
+                            ? 'bg-[var(--royal-600)] text-[var(--text-inverse)]'
+                            : 'bg-[var(--royal-50)] text-[var(--royal-600)] group-hover:bg-[var(--royal-600)] group-hover:text-[var(--text-inverse)]'
                             }`}
                         >
                           <FolderIcon className="h-5 w-5" aria-hidden="true" />
@@ -1568,7 +1590,7 @@ export default function HistoryPage({
       {selectedProofModal &&
         createPortal(
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-transparent p-4 backdrop-blur-[2px]"
+            className="modal-backdrop-smooth fixed inset-0 z-50 flex items-center justify-center bg-transparent p-4 backdrop-blur-[2px]"
             style={{
               opacity: modalShown ? 1 : 0,
               transition: noMotion ? 'none' : 'opacity 180ms ease'

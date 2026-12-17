@@ -20,6 +20,7 @@ import {
 import { useTimedMessage } from '../hooks/useTimedMessage';
 import { useTiltSurface } from '../hooks/useTiltSurface';
 import { useMouseGlow } from '../hooks/useMouseGlow';
+import OrbField, { OrbStyle, useOrbParallax, useOrbPulse } from '../components/ui/HeroOrbs';
 import { useSmoothResize } from '../hooks/useSmoothResize';
 import { usePageReveal } from '../lib/motion';
 import DateField from '../components/ui/DateField';
@@ -819,6 +820,20 @@ function CardHeader({ title, hint: hintText, right }) {
   );
 }
 
+const HERO_ORBS = [
+  { className: '-top-24 -right-16 h-64 w-64', fillClass: 'bg-[var(--glass-line)]', depth: 0.7, alpha: 0.85, drift: 'c', dur: 31, phase: 5, delay: 260 },
+  { className: '-left-24 -bottom-40 h-72 w-72', fillClass: 'bg-[var(--glass-soft)]', depth: 0.5, drift: 'b', dur: 27, phase: 10, delay: 200, pulse: true },
+  { className: 'left-[38%] -top-10 h-24 w-24', fillClass: 'bg-[var(--glass-soft)]', depth: 0.9, alpha: 0.7, drift: 'a', dur: 20, phase: 6, delay: 380 },
+  { className: 'right-[26%] -bottom-8 h-20 w-20', fillClass: 'bg-[var(--glass-line)]', depth: 1.2, alpha: 0.55, drift: 'c', dur: 18, phase: 12, delay: 520 },
+  { className: 'hidden sm:block left-[20%] top-[16%] h-1.5 w-1.5', fillClass: 'bg-[var(--glass-line)]', depth: 2.6, drift: 'twinkle', dur: 6, phase: 2, delay: 1000 },
+  { className: 'hidden sm:block right-[34%] top-[30%] h-2 w-2', fillClass: 'bg-[var(--glass-line)]', depth: 2.2, drift: 'twinkle', dur: 8, phase: 5, delay: 1100 },
+  { className: 'hidden sm:block left-[60%] top-[12%] h-1.5 w-1.5', fillClass: 'bg-[var(--glass-line)]', depth: 2.4, drift: 'twinkle', dur: 7, phase: 1, delay: 1200 },
+  { className: 'hidden sm:block left-[8%] top-[46%] h-2.5 w-2.5', fillClass: 'bg-[var(--glass-line)]', depth: 2, drift: 'float', dur: 13, phase: 4, delay: 1050 },
+  { className: 'hidden sm:block right-[8%] bottom-[16%] h-2 w-2', fillClass: 'bg-[var(--glass-line)]', depth: 1.8, drift: 'float', dur: 11, phase: 9, delay: 1150 },
+  { className: 'hidden sm:block left-[30%] bottom-[10%] h-2 w-2', fillClass: 'bg-[var(--glass-line)]', depth: 1.8, drift: 'rise', dur: 15, phase: 3, delay: 1000 },
+  { className: 'hidden sm:block left-[54%] bottom-[6%] h-3 w-3', fillClass: 'bg-[var(--glass-line)]', depth: 1.6, drift: 'rise', dur: 18, phase: 11, delay: 1100 },
+];
+
 export default function TransactionFormPage({
   currentShift = 'pagi',
   transactions = [],
@@ -848,6 +863,9 @@ export default function TransactionFormPage({
   // Efek hero yang sama dengan Dashboard: glow mengikuti mouse + aksen tilt pada kartu kaca.
   // Kartu kaca tidak punya transform reveal sendiri (hero yang di-reveal), jadi tilt aman aktif langsung.
   const heroGlow = useMouseGlow({ size: 420, opacity: 0.12 });
+  // Lingkaran dekoratif hero: parallax mouse + riak tipis saat data/filter berubah.
+  const orbs = useOrbParallax();
+  const orbPulse = useOrbPulse(`${form.type}|${form.shift}|${saved}`);
   const tiltAmount = useTiltSurface({ enabled: true });
   const tiltShift = useTiltSurface({ enabled: true });
   useSmoothResize(tiltShift.ref);
@@ -1032,21 +1050,14 @@ export default function TransactionFormPage({
       {/* HERO SECTION */}
       <section
         ref={heroGlow.ref}
-        onMouseMove={heroGlow.onMouseMove}
-        onMouseLeave={heroGlow.onMouseLeave}
+        onMouseMove={(e) => { heroGlow.onMouseMove(e); orbs.onMouseMove(e); }}
+        onMouseLeave={(e) => { heroGlow.onMouseLeave(e); orbs.onMouseLeave(e); }}
         className="relative overflow-hidden rounded-[22px] p-4 sm:p-5 text-[var(--text-inverse)] shadow-[var(--shadow-royal-hero)] lg:p-6"
         style={{ background: 'var(--grad-hero)', ...reveal(0) }}
         aria-label="Catat transaksi baru"
       >
-        {/* Aksen: cincin konsentris (garis tipis) di pojok kanan atas */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -top-44 -right-36 h-[32rem] w-[32rem] rounded-full border border-[var(--glass-line)]"
-        >
-          <div className="absolute inset-12 rounded-full border border-[var(--glass-line)]" />
-          <div className="absolute inset-24 rounded-full border border-[var(--glass-line)]" />
-          <div className="absolute inset-36 rounded-full border border-[var(--glass-line)]" />
-        </div>
+        <OrbStyle />
+        <OrbField layerRef={orbs.register} orbs={HERO_ORBS} pulse={orbPulse} />
         <div aria-hidden="true" className="hero-glow pointer-events-none absolute inset-0 rounded-[22px]" />
 
         <div className="relative flex flex-col gap-4 sm:gap-5">
@@ -1544,7 +1555,7 @@ export default function TransactionFormPage({
             aria-modal="true"
             aria-label="Konfirmasi hapus transaksi"
             onClick={() => !deleting && setDeleteTarget(null)}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
+            className="modal-backdrop-smooth fixed inset-0 z-50 flex items-center justify-center bg-transparent p-4 backdrop-blur-[2px]"
           >
             <div
               onClick={(e) => e.stopPropagation()}

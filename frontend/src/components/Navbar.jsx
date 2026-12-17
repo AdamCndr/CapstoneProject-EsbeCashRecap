@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import OrbField, { OrbStyle, useOrbParallax, useOrbPulse } from './ui/HeroOrbs';
 import {
   ChevronLeft,
   History,
@@ -167,6 +168,21 @@ const prefersReducedMotion = () =>
   !!window.matchMedia &&
   window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+// Dekorasi latar sidebar (lg+). Lebih tenang dari hero: ukuran dikecilkan, tanpa partikel naik.
+// Lingkaran melayang pelan, ikut parallax mouse (makin kecil = makin dekat = makin banyak bergeser),
+// dan satu lingkaran mengeluarkan riak saat pindah halaman.
+const SIDEBAR_ORBS = [
+  { className: '-left-16 -top-20 h-52 w-52', fillClass: 'bg-[var(--glass-soft)]', depth: 0.6, alpha: 0.9, drift: 'b', dur: 30, phase: 8, delay: 300 },
+  { className: '-right-14 -bottom-16 h-44 w-44', fillClass: 'bg-[var(--glass-soft)]', depth: 0.8, alpha: 0.9, drift: 'a', dur: 27, phase: 14, delay: 420 },
+  { className: '-right-8 top-[36%] h-24 w-24', fillClass: 'bg-[var(--glass-soft)]', depth: 1.2, alpha: 0.6, drift: 'c', dur: 22, phase: 5, delay: 540, pulse: true },
+  { className: '-left-9 top-[60%] h-20 w-20', fillClass: 'bg-[var(--glass-line)]', depth: 1.4, alpha: 0.45, drift: 'a', dur: 19, phase: 11, delay: 640 },
+  { className: 'right-10 top-[54%] h-8 w-8', fillClass: 'bg-[var(--glass-line)]', depth: 1.8, alpha: 0.5, drift: 'b', dur: 17, phase: 4, delay: 760 },
+  { className: 'left-10 bottom-[26%] h-12 w-12', fillClass: 'bg-[var(--glass-soft)]', depth: 1.6, alpha: 0.7, drift: 'c', dur: 21, phase: 9, delay: 820 },
+  { className: 'right-4 top-[22%] h-1.5 w-1.5', fillClass: 'bg-[var(--glass-line)]', depth: 2.4, drift: 'float', dur: 12, phase: 3, delay: 900 },
+  { className: 'left-5 bottom-[14%] h-2 w-2', fillClass: 'bg-[var(--glass-line)]', depth: 2.2, drift: 'float', dur: 14, phase: 8, delay: 1000 },
+  { className: 'right-6 bottom-[34%] h-1.5 w-1.5', fillClass: 'bg-[var(--glass-line)]', depth: 2.6, drift: 'twinkle', dur: 8, phase: 2, delay: 1100 },
+];
+
 export default function Navbar({
   currentPage,
   onPageChange,
@@ -196,6 +212,9 @@ export default function Navbar({
   const pinTimer = useRef(null);
   const hoverRef = useRef(false); // true selama mouse / fokus keyboard sedang di atas sebuah item
   const sideRef = useRef(null);
+  // Parallax mouse + pause otomatis saat sidebar tersembunyi; handler dipasang di wrapper sidebar.
+  const orbs = useOrbParallax();
+  const orbPulse = useOrbPulse(String(currentPage));
   const tipBodyRef = useRef(null);
   const navRef = useRef(null);
   const [boxPos, setBoxPos] = useState(null); // posisi box aktif (tertinggal dari garis)
@@ -573,12 +592,14 @@ export default function Navbar({
       <div
         aria-hidden="true"
         onClick={() => setExpanded(false)}
-        className={`fixed inset-0 z-40 hidden bg-slate-900/25 backdrop-blur-sm transition-opacity duration-[480ms] ${EASE} motion-reduce:transition-none lg:block xl:hidden ${open && expanded ? 'opacity-100' : 'pointer-events-none opacity-0'
+        className={`fixed inset-0 z-40 hidden bg-transparent backdrop-blur-[2px] transition-opacity duration-[480ms] ${EASE} motion-reduce:transition-none lg:block xl:hidden ${open && expanded ? 'opacity-100' : 'pointer-events-none opacity-0'
           }`}
       />
 
       <div
         ref={sideRef}
+        onMouseMove={orbs.onMouseMove}
+        onMouseLeave={orbs.onMouseLeave}
         className={`pointer-events-auto [--nav-w-tr:480ms] xl:[--nav-w-tr:0ms] max-lg:mx-auto max-lg:max-w-[26rem] lg:fixed lg:left-0 lg:top-0 lg:z-50 lg:h-screen xl:sticky xl:w-full motion-reduce:!transition-none ${expanded ? 'lg:w-72' : 'lg:w-[5.5rem]'}`}
         style={{
           willChange: 'transform',
@@ -591,7 +612,10 @@ export default function Navbar({
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 hidden lg:block"
           style={{ background: GRADIENT, boxShadow: SIDEBAR_SHADOW }}
-        />
+        >
+          <OrbStyle />
+          <OrbField layerRef={orbs.register} orbs={SIDEBAR_ORBS} pulse={orbPulse} className="absolute inset-0 overflow-hidden" />
+        </div>
 
         {/* Tooltip nama halaman (lg+, sidebar collapse). Tiga lapis:
             luar  = posisi vertikal (meluncur antar item),
@@ -648,16 +672,27 @@ export default function Navbar({
 
           {/* Brand */}
           <div
-            className="hidden items-center gap-3 lg:mb-8 lg:flex lg:gap-0 lg:pl-3 motion-reduce:!transition-none"
+            className="hidden items-end gap-1 lg:mb-8 lg:flex lg:gap-0 lg:pl-2 motion-reduce:!transition-none"
             style={reveal(0)}
           >
-            <div className={`grid h-10 w-10 shrink-0 place-items-center rounded-[20px] bg-[var(--surface-card)] text-lg font-bold text-[var(--royal-700)] shadow-sm transition-all duration-500 ${EASE_OUT} hover:scale-105 hover:shadow-[0_0_0_5px_rgba(255,255,255,0.18),0_10px_24px_-6px_rgba(0,0,0,0.45)] active:scale-95 motion-reduce:transform-none`}>
-              E
-            </div>
+            <span
+              role="img"
+              aria-label="Logo Esbe Cash Recap"
+              className={`block h-20 w-20 shrink-0 bg-white transition-transform duration-500 ${EASE_OUT} hover:scale-105 active:scale-95 motion-reduce:transform-none`}
+              style={{
+                WebkitMaskImage: 'url(/logo-esbe.png)',
+                maskImage: 'url(/logo-esbe.png)',
+                WebkitMaskSize: 'contain',
+                maskSize: 'contain',
+                WebkitMaskRepeat: 'no-repeat',
+                maskRepeat: 'no-repeat',
+                WebkitMaskPosition: 'left bottom',
+                maskPosition: 'left bottom'
+              }}
+            />
 
-            <div className={`leading-tight ${LABEL_BASE} ${expanded ? LABEL_ON : LABEL_OFF}`}>
-              <div className="text-base font-semibold">Esbe Cash Recap</div>
-              <div className="text-xs text-white/85">Fotocopy Esbe Lampu Merah</div>
+            <div className={`mb-6 leading-none ${LABEL_BASE} ${expanded ? LABEL_ON : LABEL_OFF} lg:pl-1.5`}>
+              <span className="text-xl font-semibold tracking-tight text-white">Cash Recap</span>
             </div>
           </div>
 
@@ -680,9 +715,9 @@ export default function Navbar({
                 }}
               >
                 <span
-                  className="absolute rounded-xl shadow-[var(--shadow-royal-btn),0_0_20px_rgba(255,255,255,0.12)] ring-1 ring-white/30 motion-reduce:!transition-none"
+                  className="absolute rounded-xl shadow-[var(--shadow-royal-btn)] ring-1 ring-white/30 motion-reduce:!transition-none"
                   style={{
-                    background: 'linear-gradient(180deg, rgba(255,255,255,0.34), rgba(255,255,255,0.10))',
+                    background: 'rgba(255,255,255,0.18)',
                     left: boxOn ? 0 : '50%',
                     marginLeft: boxOn ? 0 : -BAR / 2,
                     width: boxOn ? '100%' : BAR,
@@ -746,9 +781,9 @@ export default function Navbar({
                 }}
               >
                 <span
-                  className="absolute inset-y-0 left-0 rounded-xl shadow-[var(--shadow-royal-btn),0_0_20px_rgba(255,255,255,0.12)] ring-1 ring-white/30 motion-reduce:!transition-none"
+                  className="absolute inset-y-0 left-0 rounded-xl shadow-[var(--shadow-royal-btn)] ring-1 ring-white/30 motion-reduce:!transition-none"
                   style={{
-                    background: 'linear-gradient(90deg, rgba(255,255,255,0.34), rgba(255,255,255,0.10))',
+                    background: 'rgba(255,255,255,0.18)',
                     width: boxOn ? '100%' : 4,
                     marginLeft: boxOn ? 0 : 4, // 4px = posisi garis (left-3) relatif ke box (ml-2)
                     opacity: boxOn ? 1 : 0,

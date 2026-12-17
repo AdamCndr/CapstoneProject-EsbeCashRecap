@@ -28,6 +28,7 @@ import PairPhonePanel from '../components/PairPhonePanel';
 import { formatRupiah } from '../data/mockData';
 import { useTiltSurface } from '../hooks/useTiltSurface';
 import { useMouseGlow } from '../hooks/useMouseGlow';
+import OrbField, { OrbStyle, useOrbParallax, useOrbPulse } from '../components/ui/HeroOrbs';
 import { useSmoothResize } from '../hooks/useSmoothResize';
 import { extractBackendErrorMessage, extractTransactionProofRequest, USE_MOCK } from '../services/api';
 import {
@@ -503,7 +504,7 @@ function Modal({ open, onClose, title, hint, Icon, maxWidth = 'sm:max-w-lg', kee
   return createPortal(
     <div
       data-state={open ? 'open' : 'closed'}
-      className="modal-backdrop fixed inset-0 z-[90] flex items-end justify-center bg-[rgba(15,23,42,0.55)] backdrop-blur-sm sm:items-center sm:p-4"
+      className="modal-backdrop-smooth modal-backdrop fixed inset-0 z-[90] flex items-end justify-center bg-transparent backdrop-blur-[2px] sm:items-center sm:p-4"
       style={!present ? { display: 'none' } : undefined}
       onPointerDown={(e) => {
         if (e.target === e.currentTarget) closeRef.current();
@@ -822,6 +823,29 @@ function readProofPreview(file) {
   });
 }
 
+const HERO_ORBS = [
+  { className: 'left-[30%] -top-36 h-80 w-80', fillClass: 'bg-[var(--glass-soft)]', depth: 0.5, alpha: 0.55, drift: 'c', dur: 30, phase: 7, delay: 200 },
+  { className: '-right-24 -bottom-40 h-72 w-72', fillClass: 'bg-[var(--glass-line)]', depth: 0.6, alpha: 0.5, drift: 'b', dur: 26, phase: 13, delay: 300 },
+  { className: '-left-6 top-[30%] h-16 w-16', fillClass: 'bg-[var(--glass-soft)]', depth: 1.0, alpha: 0.8, drift: 'a', dur: 20, phase: 5, delay: 420 },
+  { className: 'left-[52%] -bottom-8 h-20 w-20', fillClass: 'bg-[var(--glass-line)]', depth: 1.2, alpha: 0.6, drift: 'c', dur: 18, phase: 9, delay: 520 },
+  { className: 'hidden sm:block left-[10%] top-[12%] h-1.5 w-1.5', fillClass: 'bg-[var(--glass-line)]', depth: 2.6, drift: 'twinkle', dur: 4.5, phase: 1, delay: 900 },
+  { className: 'hidden sm:block left-[24%] top-[40%] h-2 w-2', fillClass: 'bg-[var(--glass-line)]', depth: 2.2, drift: 'twinkle', dur: 6.5, phase: 3, delay: 1000 },
+  { className: 'hidden sm:block left-[42%] top-[14%] h-1.5 w-1.5', fillClass: 'bg-[var(--glass-line)]', depth: 2.8, drift: 'twinkle', dur: 5.5, phase: 5, delay: 1100 },
+  { className: 'hidden sm:block right-[22%] top-[22%] h-2 w-2', fillClass: 'bg-[var(--glass-line)]', depth: 2.4, drift: 'twinkle', dur: 7, phase: 2, delay: 1200 },
+  { className: 'hidden sm:block right-[8%] top-[48%] h-1.5 w-1.5', fillClass: 'bg-[var(--glass-line)]', depth: 2, drift: 'twinkle', dur: 8, phase: 6, delay: 1300 },
+  { className: 'hidden sm:block left-[64%] top-[8%] h-2.5 w-2.5', fillClass: 'bg-[var(--glass-line)]', depth: 1.8, drift: 'twinkle', dur: 9, phase: 4, delay: 1400 },
+  { className: 'hidden sm:block right-[14%] top-[58%] h-3 w-3', fillClass: 'bg-[var(--glass-line)]', depth: 1.8, drift: 'float', dur: 13, phase: 7, delay: 1050 },
+  { className: 'hidden sm:block left-[16%] bottom-[16%] h-2 w-2', fillClass: 'bg-[var(--glass-line)]', depth: 1.6, drift: 'float', dur: 15, phase: 10, delay: 1150 },
+  { className: 'hidden sm:block left-[36%] bottom-[8%] h-2.5 w-2.5', fillClass: 'bg-[var(--glass-line)]', depth: 2, drift: 'rise', dur: 14, phase: 3, delay: 1000 },
+];
+
+const HERO_CARD_ORBS = [
+  { className: '-bottom-24 -right-10 h-60 w-60', fillClass: 'bg-[var(--glass-line)]', depth: 1, drift: 'c', dur: 25, phase: 4, delay: 340, pulse: true },
+  { className: '-top-14 left-10 h-44 w-44', fillClass: 'bg-[var(--glass-soft)]', depth: 1.4, drift: 'a', dur: 19, phase: 8, delay: 440 },
+  { className: 'top-[10%] left-[48%] h-14 w-14', fillClass: 'bg-[var(--glass-soft)]', depth: 1.1, alpha: 0.6, drift: 'b', dur: 23, phase: 12, delay: 560 },
+  { className: '-bottom-6 left-[34%] h-20 w-20', fillClass: 'bg-[var(--glass-line)]', depth: 1.3, alpha: 0.5, drift: 'b', dur: 17, phase: 2, delay: 640 },
+];
+
 export default function OcrConfirmationPage({
   initialCapture = null,
   transactions = [],
@@ -984,6 +1008,9 @@ export default function OcrConfirmationPage({
   const tiltStatus = useTiltSurface({ enabled: settled });
   const tiltFill = useTiltSurface({ enabled: settled });
   const heroGlow = useMouseGlow({ size: 420, opacity: 0.12 });
+  // Lingkaran dekoratif hero: parallax mouse + riak tipis saat data/filter berubah.
+  const orbs = useOrbParallax();
+  const orbPulse = useOrbPulse(`${pairConnected}|${uploading}`);
   useSmoothResize(tiltStatus.ref);
   useSmoothResize(tiltFill.ref);
 
@@ -1112,13 +1139,14 @@ export default function OcrConfirmationPage({
       {/* HERO */}
       <section
         ref={heroGlow.ref}
-        onMouseMove={heroGlow.onMouseMove}
-        onMouseLeave={heroGlow.onMouseLeave}
+        onMouseMove={(e) => { heroGlow.onMouseMove(e); orbs.onMouseMove(e); }}
+        onMouseLeave={(e) => { heroGlow.onMouseLeave(e); orbs.onMouseLeave(e); }}
         className="relative overflow-hidden rounded-[22px] p-4 text-[var(--text-inverse)] shadow-[var(--shadow-royal-hero)] sm:p-5 lg:p-6"
         style={{ background: 'var(--grad-hero)', ...reveal(0) }}
         aria-label="Ringkasan hasil baca bukti pembayaran"
       >
-        <div className="pointer-events-none absolute -left-32 -bottom-48 h-80 w-80 rounded-full bg-[var(--glass-soft)]" />
+        <OrbStyle />
+        <OrbField layerRef={orbs.register} orbs={HERO_ORBS} />
         <div aria-hidden="true" className="hero-glow pointer-events-none absolute inset-0 rounded-[22px]" />
 
         <div className="relative flex flex-col gap-4 sm:gap-5">
@@ -1152,10 +1180,7 @@ export default function OcrConfirmationPage({
 
           {/* Tengah: ringkasan (3 kartu kaca sejajar) */}
           <div className="relative min-w-0">
-            <div aria-hidden="true" className="pointer-events-none absolute inset-0">
-              <div className="absolute -top-16 -right-14 h-56 w-56 rounded-full bg-[var(--glass-line)]" />
-              <div className="absolute -bottom-20 left-6 h-52 w-52 rounded-full bg-[var(--glass-soft)]" />
-            </div>
+            <OrbField layerRef={orbs.register} orbs={HERO_CARD_ORBS} pulse={orbPulse} />
             <div className="relative grid grid-cols-2 gap-3 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]">
               {/* Nominal dominan */}
               <div
@@ -1805,7 +1830,7 @@ export default function OcrConfirmationPage({
             aria-modal="true"
             aria-label="Konfirmasi hapus transaksi"
             onClick={() => !deleting && setDeleteTarget(null)}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
+            className="modal-backdrop-smooth fixed inset-0 z-50 flex items-center justify-center bg-transparent p-4 backdrop-blur-[2px]"
           >
             <div
               onClick={(e) => e.stopPropagation()}
@@ -1850,7 +1875,7 @@ export default function OcrConfirmationPage({
               setZoomOpen(false);
               setHistoryProofUrl('');
             }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+            className="modal-backdrop-smooth fixed inset-0 z-50 flex items-center justify-center bg-transparent p-4 backdrop-blur-[2px]"
           >
             <button
               type="button"

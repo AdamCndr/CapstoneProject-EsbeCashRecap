@@ -46,14 +46,33 @@ export function setStoredToken(token) {
 export async function loginRequest(username, password) {
   if (USE_MOCK) {
     await delay(400);
-    const isOwner = /^(owner|pemilik)$/i.test((username || '').trim());
+    const cleanUsername = (username || '').trim();
+    let matchedUser = null;
+    try {
+      const raw = localStorage.getItem('esbe_registered_accounts');
+      if (raw) {
+        const users = JSON.parse(raw);
+        if (Array.isArray(users)) {
+          matchedUser = users.find(
+            (u) => (u.username || '').trim().toLowerCase() === cleanUsername.toLowerCase()
+          );
+        }
+      }
+    } catch {
+      /* abaikan jika storage tidak tersedia */
+    }
+
+    const isOwner = matchedUser
+      ? matchedUser.role === 'Pemilik' || matchedUser.role === 'owner'
+      : /^(owner|pemilik)$/i.test(cleanUsername);
+
     return {
       data: {
         accessToken: 'mock-token',
         user: {
-          id: isOwner ? 'mock-owner-1' : 'mock-staff-1',
-          username: username || (isOwner ? 'owner' : 'kasir'),
-          full_name: isOwner ? 'Umar Syafie' : null,
+          id: matchedUser?.id || (isOwner ? 'mock-owner-1' : 'mock-staff-1'),
+          username: matchedUser?.username || cleanUsername || (isOwner ? 'owner' : 'kasir'),
+          full_name: matchedUser?.name || matchedUser?.fullname || null,
           role: isOwner ? 'owner' : 'staff',
         },
       },

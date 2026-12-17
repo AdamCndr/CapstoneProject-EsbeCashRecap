@@ -23,6 +23,7 @@ import {
 import { userService, ABSOLUTE_OWNER } from '../services/userService';
 import { useTiltSurface } from '../hooks/useTiltSurface';
 import { useMouseGlow } from '../hooks/useMouseGlow';
+import OrbField, { OrbStyle, useOrbParallax, useOrbPulse } from '../components/ui/HeroOrbs';
 import { useSmoothResize } from '../hooks/useSmoothResize';
 import EmptyNote from '../components/ui/EmptyNote';
 import TxSearch from '../components/ui/TxSearch';
@@ -184,6 +185,26 @@ const USER_COLUMNS = [
   { key: 'aksi', label: 'Aksi', align: 'right', noSort: true }
 ];
 
+const HERO_ORBS = [
+  { className: '-right-32 -bottom-48 h-80 w-80', fillClass: 'bg-[var(--glass-soft)]', depth: 0.5, drift: 'b', dur: 27, phase: 8, delay: 200 },
+  { className: '-left-20 -top-24 h-56 w-56', fillClass: 'bg-[var(--glass-soft)]', depth: 0.7, alpha: 0.8, drift: 'c', dur: 33, phase: 14, delay: 260 },
+  { className: 'left-[38%] -bottom-8 h-20 w-20', fillClass: 'bg-[var(--glass-line)]', depth: 1.2, alpha: 0.5, drift: 'a', dur: 22, phase: 6, delay: 420 },
+  { className: 'right-[30%] -top-8 h-16 w-16', fillClass: 'bg-[var(--glass-soft)]', depth: 1.0, alpha: 0.8, drift: 'c', dur: 18, phase: 10, delay: 520 },
+  { className: 'hidden sm:block right-[10%] top-[18%] h-1.5 w-1.5', fillClass: 'bg-[var(--glass-line)]', depth: 2.6, drift: 'twinkle', dur: 6, phase: 2, delay: 1000 },
+  { className: 'hidden sm:block right-[16%] top-[26%] h-2 w-2', fillClass: 'bg-[var(--glass-line)]', depth: 2.2, drift: 'twinkle', dur: 8, phase: 5, delay: 1100 },
+  { className: 'hidden sm:block right-[5%] top-[40%] h-1.5 w-1.5', fillClass: 'bg-[var(--glass-line)]', depth: 2, drift: 'float', dur: 12, phase: 7, delay: 1200 },
+  { className: 'hidden sm:block left-[12%] bottom-[14%] h-2 w-2', fillClass: 'bg-[var(--glass-line)]', depth: 2, drift: 'rise', dur: 15, phase: 3, delay: 1000 },
+  { className: 'hidden sm:block left-[46%] bottom-[10%] h-3 w-3', fillClass: 'bg-[var(--glass-line)]', depth: 1.6, drift: 'rise', dur: 19, phase: 12, delay: 1150 },
+  { className: 'hidden sm:block left-[25%] bottom-[24%] h-1.5 w-1.5', fillClass: 'bg-[var(--glass-line)]', depth: 2.4, drift: 'rise', dur: 12, phase: 8, delay: 1250 },
+];
+
+const HERO_CARD_ORBS = [
+  { className: '-top-16 -left-14 h-56 w-56', fillClass: 'bg-[var(--glass-line)]', depth: 1, drift: 'b', dur: 24, phase: 5, delay: 340, pulse: true },
+  { className: '-bottom-20 right-6 h-52 w-52', fillClass: 'bg-[var(--glass-soft)]', depth: 1.5, drift: 'a', dur: 18, phase: 11, delay: 440 },
+  { className: '-top-6 right-[34%] h-20 w-20', fillClass: 'bg-[var(--glass-soft)]', depth: 1.1, alpha: 0.7, drift: 'c', dur: 26, phase: 3, delay: 560 },
+  { className: '-bottom-8 left-[20%] h-24 w-24', fillClass: 'bg-[var(--glass-line)]', depth: 1.3, alpha: 0.55, drift: 'b', dur: 21, phase: 16, delay: 640 },
+];
+
 export default function UserManagementPage({ currentUser }) {
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -221,6 +242,9 @@ export default function UserManagementPage({ currentUser }) {
   const tiltOwner = useTiltSurface({ enabled: settled });
   const tiltStaff = useTiltSurface({ enabled: settled });
   const heroGlow = useMouseGlow({ size: 420, opacity: 0.12 });
+  // Lingkaran dekoratif hero: parallax mouse + riak tipis saat data/filter berubah.
+  const orbs = useOrbParallax();
+  const orbPulse = useOrbPulse(`${roleFilter}|${users.length}`);
   useSmoothResize(tiltTotal.ref);
   useSmoothResize(tiltOwner.ref);
   useSmoothResize(tiltStaff.ref);
@@ -523,13 +547,14 @@ export default function UserManagementPage({ currentUser }) {
       {/* HERO */}
       <section
         ref={heroGlow.ref}
-        onMouseMove={heroGlow.onMouseMove}
-        onMouseLeave={heroGlow.onMouseLeave}
+        onMouseMove={(e) => { heroGlow.onMouseMove(e); orbs.onMouseMove(e); }}
+        onMouseLeave={(e) => { heroGlow.onMouseLeave(e); orbs.onMouseLeave(e); }}
         className="relative overflow-hidden rounded-[22px] p-4 text-[var(--text-inverse)] shadow-[var(--shadow-royal-hero)] sm:p-5 lg:p-6"
         style={{ background: 'var(--grad-hero)', ...reveal(0) }}
         aria-label="Manajemen akun dan akses"
       >
-        <div className="pointer-events-none absolute -bottom-48 -left-32 h-80 w-80 rounded-full bg-[var(--glass-soft)]" />
+        <OrbStyle />
+        <OrbField layerRef={orbs.register} orbs={HERO_ORBS} />
         {/* Glow latar mengikuti mouse; CSS variable diwariskan dari <section>. */}
         <div aria-hidden="true" className="hero-glow pointer-events-none absolute inset-0 rounded-[22px]" />
 
@@ -549,10 +574,7 @@ export default function UserManagementPage({ currentUser }) {
 
           {/* Tengah: ringkasan (3 kartu kaca sejajar) */}
           <div className="relative min-w-0">
-            <div aria-hidden="true" className="pointer-events-none absolute inset-0">
-              <div className="absolute -right-14 -top-16 h-56 w-56 rounded-full bg-[var(--glass-line)]" />
-              <div className="absolute -bottom-20 left-6 h-52 w-52 rounded-full bg-[var(--glass-soft)]" />
-            </div>
+            <OrbField layerRef={orbs.register} orbs={HERO_CARD_ORBS} pulse={orbPulse} />
             <div className="relative grid grid-cols-2 gap-3 sm:grid-cols-3">
               <div
                 ref={tiltTotal.ref}
@@ -1009,7 +1031,7 @@ export default function UserManagementPage({ currentUser }) {
       {isAddModalOpen &&
         createPortal(
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-transparent p-4 backdrop-blur-[2px]"
+            className="modal-backdrop-smooth fixed inset-0 z-50 flex items-center justify-center bg-transparent p-4 backdrop-blur-[2px]"
             style={{
               opacity: modalShown ? 1 : 0,
               transition: noMotion ? 'none' : 'opacity 180ms ease'

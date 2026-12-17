@@ -19,6 +19,7 @@ import { reveal as makeReveal, usePageReveal } from '../lib/motion';
 import ShiftSwitch from '../components/ui/ShiftSwitch';
 import TxSearch from '../components/ui/TxSearch';
 import EmptyNote from '../components/ui/EmptyNote';
+import OrbField, { OrbStyle, useOrbParallax, useOrbPulse } from '../components/ui/HeroOrbs';
 import {
   btnPrimary,
   btnSecondary,
@@ -102,6 +103,23 @@ export function filterTransactionsForSession(transactions, activeSession, fallba
     return String(t.date || '') === todayISO();
   });
 }
+
+const HERO_ORBS = [
+  { className: '-top-24 -right-16 h-64 w-64', fillClass: 'bg-[var(--glass-line)]', depth: 0.7, alpha: 0.9, drift: 'a', dur: 24, phase: 6, delay: 260, pulse: true },
+  { className: '-left-28 -bottom-44 h-80 w-80', fillClass: 'bg-[var(--glass-soft)]', depth: 0.5, drift: 'b', dur: 28, phase: 12, delay: 200 },
+  { className: 'left-[40%] -top-8 h-20 w-20', fillClass: 'bg-[var(--glass-soft)]', depth: 0.9, alpha: 0.7, drift: 'c', dur: 19, phase: 3, delay: 380 },
+  { className: 'right-[30%] -bottom-10 h-24 w-24', fillClass: 'bg-[var(--glass-line)]', depth: 1.2, alpha: 0.55, drift: 'b', dur: 22, phase: 9, delay: 480 },
+  { className: '-left-4 top-[42%] h-14 w-14', fillClass: 'bg-[var(--glass-soft)]', depth: 1.0, alpha: 0.8, drift: 'a', dur: 17, phase: 5, delay: 540 },
+  { className: 'hidden sm:block left-[12%] top-[14%] h-1.5 w-1.5', fillClass: 'bg-[var(--glass-line)]', depth: 2.6, drift: 'twinkle', dur: 5.5, phase: 1, delay: 1000 },
+  { className: 'hidden sm:block left-[34%] top-[44%] h-2 w-2', fillClass: 'bg-[var(--glass-line)]', depth: 2.2, drift: 'twinkle', dur: 7, phase: 4, delay: 1100 },
+  { className: 'hidden sm:block left-[48%] top-[18%] h-1.5 w-1.5', fillClass: 'bg-[var(--glass-line)]', depth: 2.8, drift: 'twinkle', dur: 6, phase: 2, delay: 1200 },
+  { className: 'hidden sm:block right-[12%] top-[16%] h-2 w-2', fillClass: 'bg-[var(--glass-line)]', depth: 2.4, drift: 'twinkle', dur: 8, phase: 5, delay: 1300 },
+  { className: 'hidden sm:block right-[40%] bottom-[18%] h-1.5 w-1.5', fillClass: 'bg-[var(--glass-line)]', depth: 2, drift: 'twinkle', dur: 9, phase: 3, delay: 1400 },
+  { className: 'hidden sm:block right-[6%] top-[52%] h-2.5 w-2.5', fillClass: 'bg-[var(--glass-line)]', depth: 1.8, drift: 'float', dur: 13, phase: 7, delay: 1050 },
+  { className: 'hidden sm:block left-[8%] bottom-[22%] h-2 w-2', fillClass: 'bg-[var(--glass-line)]', depth: 1.6, drift: 'float', dur: 12, phase: 9, delay: 1150 },
+  { className: 'hidden sm:block left-[26%] bottom-[8%] h-2.5 w-2.5', fillClass: 'bg-[var(--glass-line)]', depth: 2, drift: 'rise', dur: 15, phase: 3, delay: 1000 },
+  { className: 'hidden sm:block right-[22%] bottom-[10%] h-2 w-2', fillClass: 'bg-[var(--glass-line)]', depth: 1.6, drift: 'rise', dur: 18, phase: 11, delay: 1100 },
+];
 
 export default function CloseSessionPage({
   currentUser,
@@ -258,15 +276,23 @@ export default function CloseSessionPage({
     }
   };
 
+  // Lingkaran dekoratif hero: parallax mouse + riak tipis saat shift/konfirmasi/jumlah transaksi berubah.
+  const orbs = useOrbParallax();
+  const orbPulse = useOrbPulse(`${effectiveShift}|${confirmOpen}|${stats.count}`);
+
   const ShiftIcon = effectiveShift === 'siang' ? Sunset : Sun;
 
   return (
     <div className="space-y-5">
       {/* HERO TUTUP SESI */}
       <section
+        onMouseMove={orbs.onMouseMove}
+        onMouseLeave={orbs.onMouseLeave}
         style={{ background: 'var(--grad-hero)', ...reveal(0) }}
         className="relative overflow-hidden rounded-[22px] p-4 sm:p-5 lg:p-6 text-[var(--text-inverse)] shadow-[var(--shadow-royal-hero)]"
       >
+        <OrbStyle />
+        <OrbField layerRef={orbs.register} orbs={HERO_ORBS} pulse={orbPulse} />
         <div className="relative grid gap-4 sm:gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] lg:items-center lg:gap-6">
           {/* Kiri: judul, info sesi, lalu tombol aksi */}
           <div className="relative z-10 flex min-w-0 flex-col gap-4 sm:gap-5">
@@ -476,12 +502,16 @@ export default function CloseSessionPage({
       {/* MODAL KONFIRMASI TUTUP SESI */}
       {confirmOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+          className="modal-backdrop-smooth fixed inset-0 z-50 flex items-center justify-center bg-transparent p-4 backdrop-blur-[2px]"
+          onClick={() => setConfirmOpen(false)}
           role="dialog"
           aria-modal="true"
           aria-labelledby="close-session-modal-title"
         >
-          <div className={`${card} w-full max-w-lg max-h-[90vh] overflow-y-auto space-y-4 p-5 sm:p-6`}>
+          <div
+            className={`${card} modal-panel-smooth w-full max-w-lg max-h-[90vh] overflow-y-auto space-y-4 p-5 sm:p-6`}
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-start gap-3">
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--royal-50)] text-[var(--royal-600)]">
@@ -622,7 +652,7 @@ export default function CloseSessionPage({
           aria-modal="true"
           aria-label="Pratinjau bukti transaksi"
           onClick={() => setPreviewProofUrl('')}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          className="modal-backdrop-smooth fixed inset-0 z-50 flex items-center justify-center bg-transparent p-4 backdrop-blur-[2px]"
         >
           <button
             type="button"
