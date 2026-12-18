@@ -6,10 +6,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Dependensi sistem minimal untuk OpenCV headless dan ONNX Runtime
+# Runtime libraries required by OpenCV (pulled by RapidOCR) and ONNX Runtime
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libglib2.0-0 \
     libgomp1 \
+    libxcb1 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY ai_ocr/requirements-prod.txt /app/ai_ocr/requirements-prod.txt
