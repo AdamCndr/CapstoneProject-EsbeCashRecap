@@ -208,40 +208,48 @@ class SessionService {
       const netCash = totalIncome - totalExpense;
       const transactionCount = Number(recapRow.transaction_count || 0);
 
-      await this._ensureNotificationsTable((sql, params) => client.query(sql, params));
-      await client.query(
-        `INSERT INTO owner_notifications
-           (shift_session_id, shift, trx_date, employee_name, total_income, total_expense, net_cash, transaction_count)
-         VALUES ($1, $2, $3::date, $4, $5, $6, $7, $8)`,
-        [
-          normalized.id,
-          normalized.shift,
-          normalized.trx_date,
-          normalized.employee_name || normalized.employee_username || 'Karyawan',
-          totalIncome,
-          totalExpense,
-          netCash,
-          transactionCount,
-        ],
-      );
+      if (transactionCount > 0) {
+        await this._ensureNotificationsTable((sql, params) => client.query(sql, params));
+        await client.query(
+          `DELETE FROM owner_notifications WHERE shift = $1 AND trx_date = $2::date`,
+          [normalized.shift, normalized.trx_date],
+        );
+        await client.query(
+          `INSERT INTO owner_notifications
+             (shift_session_id, shift, trx_date, employee_name, total_income, total_expense, net_cash, transaction_count)
+           VALUES ($1, $2, $3::date, $4, $5, $6, $7, $8)`,
+          [
+            normalized.id,
+            normalized.shift,
+            normalized.trx_date,
+            normalized.employee_name || normalized.employee_username || 'Karyawan',
+            totalIncome,
+            totalExpense,
+            netCash,
+            transactionCount,
+          ],
+        );
+      }
 
       await client.query('COMMIT');
 
-      this._emailService
-        .sendShiftClosedNotification({
-          to: config.owner.email,
-          shift: normalized.shift,
-          trxDate: normalized.trx_date,
-          employeeName: normalized.employee_name || normalized.employee_username || 'Karyawan',
-          totalIncome,
-          totalExpense,
-          netCash,
-          transactionCount,
-          appUrl: config.server.frontendUrl,
-        })
-        .catch((err) => {
+      if (transactionCount > 0) {
+        try {
+          await this._emailService.sendShiftClosedNotification({
+            to: config.owner.email,
+            shift: normalized.shift,
+            trxDate: normalized.trx_date,
+            employeeName: normalized.employee_name || normalized.employee_username || 'Karyawan',
+            totalIncome,
+            totalExpense,
+            netCash,
+            transactionCount,
+            appUrl: config.server.frontendUrl,
+          });
+        } catch (err) {
           console.error('[SessionService] Gagal mengirim email notifikasi tutup sesi:', err.message);
-        });
+        }
+      }
 
       return {
         ...normalized,
@@ -331,40 +339,48 @@ class SessionService {
       const netCash = totalIncome - totalExpense;
       const transactionCount = Number(recapRow.transaction_count || 0);
 
-      await this._ensureNotificationsTable((sql, params) => client.query(sql, params));
-      await client.query(
-        `INSERT INTO owner_notifications
-           (shift_session_id, shift, trx_date, employee_name, total_income, total_expense, net_cash, transaction_count)
-         VALUES ($1, $2, $3::date, $4, $5, $6, $7, $8)`,
-        [
-          normalized.id,
-          normalized.shift,
-          normalized.trx_date,
-          normalized.employee_name || normalized.employee_username || 'Karyawan',
-          totalIncome,
-          totalExpense,
-          netCash,
-          transactionCount,
-        ],
-      );
+      if (transactionCount > 0) {
+        await this._ensureNotificationsTable((sql, params) => client.query(sql, params));
+        await client.query(
+          `DELETE FROM owner_notifications WHERE shift = $1 AND trx_date = $2::date`,
+          [normalized.shift, normalized.trx_date],
+        );
+        await client.query(
+          `INSERT INTO owner_notifications
+             (shift_session_id, shift, trx_date, employee_name, total_income, total_expense, net_cash, transaction_count)
+           VALUES ($1, $2, $3::date, $4, $5, $6, $7, $8)`,
+          [
+            normalized.id,
+            normalized.shift,
+            normalized.trx_date,
+            normalized.employee_name || normalized.employee_username || 'Karyawan',
+            totalIncome,
+            totalExpense,
+            netCash,
+            transactionCount,
+          ],
+        );
+      }
 
       await client.query('COMMIT');
 
-      this._emailService
-        .sendShiftClosedNotification({
-          to: config.owner.email,
-          shift: normalized.shift,
-          trxDate: normalized.trx_date,
-          employeeName: normalized.employee_name || normalized.employee_username || 'Karyawan',
-          totalIncome,
-          totalExpense,
-          netCash,
-          transactionCount,
-          appUrl: config.server.frontendUrl,
-        })
-        .catch((err) => {
+      if (transactionCount > 0) {
+        try {
+          await this._emailService.sendShiftClosedNotification({
+            to: config.owner.email,
+            shift: normalized.shift,
+            trxDate: normalized.trx_date,
+            employeeName: normalized.employee_name || normalized.employee_username || 'Karyawan',
+            totalIncome,
+            totalExpense,
+            netCash,
+            transactionCount,
+            appUrl: config.server.frontendUrl,
+          });
+        } catch (err) {
           console.error('[SessionService] Gagal mengirim email notifikasi tutup sesi:', err.message);
-        });
+        }
+      }
 
       return {
         ...normalized,
@@ -386,11 +402,19 @@ class SessionService {
   async getOwnerNotifications({ limit = 20 } = {}) {
     await this._ensureNotificationsTable();
     const res = await this._query(
-      `SELECT id, shift_session_id, shift,
-              TO_CHAR(trx_date, 'YYYY-MM-DD') AS trx_date,
+      `SELECT id, shift_session_id, shift, trx_date,
               employee_name, total_income, total_expense, net_cash,
               transaction_count, is_read, created_at
-       FROM owner_notifications
+       FROM (
+         SELECT DISTINCT ON (shift, trx_date)
+                id, shift_session_id, shift,
+                TO_CHAR(trx_date, 'YYYY-MM-DD') AS trx_date,
+                employee_name, total_income, total_expense, net_cash,
+                transaction_count, is_read, created_at
+         FROM owner_notifications
+         WHERE transaction_count > 0
+         ORDER BY shift, trx_date, created_at DESC
+       ) latest_per_shift
        ORDER BY created_at DESC
        LIMIT $1`,
       [limit],

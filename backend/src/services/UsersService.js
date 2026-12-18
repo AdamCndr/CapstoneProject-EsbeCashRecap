@@ -118,6 +118,27 @@ class UsersService {
     const updates = [];
     const values = [];
 
+    if (payload.username !== undefined) {
+      const nextUsername = String(payload.username).trim().toLowerCase();
+      if (nextUsername !== String(current.username || '').toLowerCase()) {
+        if (current.username === 'owner') {
+          throw new InvariantError(
+            'Username akun pemilik utama (owner) tidak boleh diubah',
+            'ABSOLUTE_OWNER_PROTECTED',
+          );
+        }
+        const dupRes = await this._query(
+          'SELECT user_id FROM users WHERE LOWER(username) = $1 AND user_id <> $2 LIMIT 1',
+          [nextUsername, userId],
+        );
+        if (dupRes.rowCount > 0) {
+          throw new InvariantError(`Username '${nextUsername}' sudah digunakan`, 'USERNAME_EXISTS');
+        }
+        values.push(nextUsername);
+        updates.push(`username = $${values.length}`);
+      }
+    }
+
     const nextFullname = payload.fullname ?? payload.name;
     if (nextFullname !== undefined) {
       values.push(String(nextFullname).trim());

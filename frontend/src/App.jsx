@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { Bell, CheckCircle2, X } from 'lucide-react';
 import './App.css';
 import './components/Scrollbar.css';
@@ -91,7 +91,34 @@ const VALID_PAGES = new Set([
   'settings',
 ]);
 
+const PAGE_PATHS = {
+  dashboard: '/dashboard',
+  form: '/catat-tunai',
+  ocr: '/catat-non-tunai',
+  upload: '/upload',
+  history: '/riwayat',
+  'close-session': '/tutup-sesi',
+  users: '/manajemen-akun',
+  settings: '/pengaturan',
+};
+
+const PATH_TO_PAGE = Object.fromEntries(
+  Object.entries(PAGE_PATHS).map(([page, path]) => [path, page])
+);
+
+const getSavedPage = () => {
+  try {
+    const saved = localStorage.getItem('esbe_current_page');
+    return saved && VALID_PAGES.has(saved) ? saved : 'dashboard';
+  } catch {
+    return 'dashboard';
+  }
+};
+
 function MainApp() {
+  const location = useLocation();
+  const navigate = useNavigate();
+
   // 1. Autentikasi Pengguna (Pulihkan sesi dari localStorage saat refresh jika masih valid)
   const [currentUser, setCurrentUser] = useState(() => {
     try {
@@ -104,15 +131,31 @@ function MainApp() {
     }
   });
 
-  // 2. Navigasi Halaman Aktif ('dashboard' | 'form' | 'ocr' | 'upload' | 'history' | ...)
-  const [currentPage, setCurrentPage] = useState(() => {
-    try {
-      const saved = localStorage.getItem('esbe_current_page');
-      return saved && VALID_PAGES.has(saved) ? saved : 'dashboard';
-    } catch {
-      return 'dashboard';
+  // 2. Navigasi Halaman Aktif diturunkan dari URL saat sudah login
+  const currentPage = currentUser
+    ? (PATH_TO_PAGE[location.pathname] || getSavedPage())
+    : 'dashboard';
+
+  const navigatePage = useCallback((page, options = {}) => {
+    const targetPage = VALID_PAGES.has(page) ? page : 'dashboard';
+    const targetPath = PAGE_PATHS[targetPage] || '/dashboard';
+    if (location.pathname !== targetPath || location.hash) {
+      navigate(targetPath, { replace: Boolean(options.replace) });
     }
-  });
+  }, [location.hash, location.pathname, navigate]);
+
+  // Sinkronkan URL dengan halaman aktif saat sudah login (hapus hash sisa seperti #masalah-solusi)
+  useEffect(() => {
+    if (!currentUser) return;
+    const pageFromPath = PATH_TO_PAGE[location.pathname];
+    if (pageFromPath) {
+      if (location.hash) {
+        navigate(pageFromPath, { replace: true });
+      }
+      return;
+    }
+    navigate(PAGE_PATHS[currentPage] || '/dashboard', { replace: true });
+  }, [currentUser, currentPage, location.pathname, location.hash, navigate]);
 
   // Simpan session pengguna ke localStorage
   useEffect(() => {
@@ -166,9 +209,9 @@ function MainApp() {
     if (latest?.id && latest.id !== lastCaptureIdRef.current) {
       lastCaptureIdRef.current = latest.id;
       setIncomingCapture(latest);
-      setCurrentPage('ocr');
+      navigatePage('ocr');
     }
-  }, [currentUser]);
+  }, [currentUser, navigatePage]);
 
   usePolling(pollGlobalCaptures, 2000, {
     enabled: Boolean(!USE_MOCK && currentUser && getStoredToken()),
@@ -237,6 +280,7 @@ function MainApp() {
   });
   const [ownerNotifications, setOwnerNotifications] = useState([]);
   const [notifOpen, setNotifOpen] = useState(false);
+  const autoOpenedNotifRef = useRef(false);
   const [headerExportOpen, setHeaderExportOpen] = useState(false);
 
   const isOwner = currentUser?.role === 'Pemilik';
@@ -345,6 +389,20 @@ function MainApp() {
     [transactions],
   );
 
+  // Buka panel notifikasi otomatis selama 5 detik saat owner pertama kali membuka aplikasi
+  useEffect(() => {
+    if (!isOwner || !appRevealed || autoOpenedNotifRef.current) return undefined;
+    if (unreadNotifications.length + duplicateNotifications.length === 0) return undefined;
+
+    autoOpenedNotifRef.current = true;
+    const openTimer = setTimeout(() => setNotifOpen(true), 0);
+    const closeTimer = setTimeout(() => setNotifOpen(false), 5000);
+    return () => {
+      clearTimeout(openTimer);
+      clearTimeout(closeTimer);
+    };
+  }, [isOwner, appRevealed, unreadNotifications.length, duplicateNotifications.length]);
+
   // Polling realtime untuk transaksi, ringkasan dashboard, dan sesi shift aktif
   const pollRealtimeDashboard = useCallback(async () => {
     await Promise.all([
@@ -364,7 +422,7 @@ function MainApp() {
   const handleLoginSuccess = (userData) => {
     setCurrentUser(userData);
     const targetPage = 'dashboard';
-    setCurrentPage(targetPage);
+    navigatePage(targetPage, { replace: true });
     // Aplikasi menunggu di belakang overlay sampai cross-fade
     setAppRevealed(false);
     setShowAuth(true);
@@ -404,13 +462,14 @@ function MainApp() {
   const handleLogout = () => {
     setStoredToken(null);
     setCurrentUser(null);
-    setCurrentPage('form');
+    navigate('/', { replace: true });
     setSearchQuery('');
     setDashboardSummary(null);
     setRecapSummary(null);
     setActiveSession(null);
     captureInitRef.current = false;
     lastCaptureIdRef.current = null;
+    autoOpenedNotifRef.current = false;
     if (!USE_MOCK) {
       setTransactions([]);
     }
@@ -812,8 +871,8 @@ function MainApp() {
     if (page === 'upload' && opts?.transactionId) {
       setUploadInitialTrxId(opts.transactionId);
     }
-    setCurrentPage(page);
-  }, []);
+    navigatePage(page);
+  }, [navigatePage]);
 
   return (
     <>
@@ -835,7 +894,7 @@ function MainApp() {
           {/* SIDEBAR NAVIGASI (Sticky full vertical on desktop) */}
           <Navbar
             currentPage={currentPage}
-            onPageChange={setCurrentPage}
+            onPageChange={navigatePage}
             role={currentUser.role}
             onLogout={handleLogout}
           />
@@ -846,10 +905,10 @@ function MainApp() {
             <Header
               currentUser={currentUser}
               onLogout={handleLogout}
-              onOpenAccountSettings={() => setCurrentPage('settings')}
+              onOpenAccountSettings={() => navigatePage('settings')}
               searchQuery={searchQuery}
               setSearchQuery={setSearchQuery}
-              onAddTransaction={() => setCurrentPage('form')}
+              onAddTransaction={() => navigatePage('form')}
               ownerStats={ownerStats}
               onExportCSV={() => setHeaderExportOpen(true)}
               unreadCount={isOwner ? unreadNotifications.length + duplicateNotifications.length : 0}
@@ -934,7 +993,7 @@ function MainApp() {
                   onSaveTransaction={handleSaveTransaction}
                   onUpdateTransaction={handleUpdateTransaction}
                   onDeleteTransaction={handleDeleteTransaction}
-                  onNavigateToHistory={() => setCurrentPage('history')}
+                  onNavigateToHistory={() => navigatePage('history')}
                 />
               )}
 
@@ -953,7 +1012,7 @@ function MainApp() {
                   onDeleteTransaction={handleDeleteTransaction}
                   onCancel={() => {
                     setIncomingCapture(null);
-                    setCurrentPage('form');
+                    navigatePage('form');
                   }}
                 />
               )}
@@ -966,7 +1025,7 @@ function MainApp() {
                   onDeleteTransaction={handleDeleteTransaction}
                   onApproveTransaction={handleApproveTransaction}
                   onResetMockData={USE_MOCK ? handleResetMockData : undefined}
-                  onNavigateToForm={isOwner ? undefined : () => setCurrentPage('form')}
+                  onNavigateToForm={isOwner ? undefined : () => navigatePage('form')}
                 />
               )}
 
@@ -978,8 +1037,8 @@ function MainApp() {
                   onCloseSession={handleCloseSession}
                   onStartNewSession={handleStartNewSession}
                   onLogout={handleLogout}
-                  onNavigateToForm={isOwner ? undefined : () => setCurrentPage('form')}
-                  onNavigateToHistory={() => setCurrentPage('history')}
+                  onNavigateToForm={isOwner ? undefined : () => navigatePage('form')}
+                  onNavigateToHistory={() => navigatePage('history')}
                 />
               )}
 
@@ -1008,7 +1067,7 @@ function MainApp() {
                   </p>
                   <button
                     type="button"
-                    onClick={() => setCurrentPage('dashboard')}
+                    onClick={() => navigatePage('dashboard')}
                     className={`${btnPrimary} mx-auto`}
                   >
                     Kembali ke Dashboard
@@ -1028,7 +1087,7 @@ function MainApp() {
                   </p>
                   <button
                     type="button"
-                    onClick={() => setCurrentPage('form')}
+                    onClick={() => navigatePage('form')}
                     className={`${btnPrimary} mx-auto`}
                   >
                     Kembali ke Pencatatan

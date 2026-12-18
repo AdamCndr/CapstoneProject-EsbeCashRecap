@@ -45,6 +45,11 @@ export const CreateUserPayloadSchema = Joi.object({
   .options({ abortEarly: false });
 
 export const UpdateUserPayloadSchema = Joi.object({
+  username: Joi.string().trim().min(3).max(50).optional().messages({
+    'string.empty': 'Username tidak boleh kosong',
+    'string.min': 'Username minimal 3 karakter',
+    'string.max': 'Username maksimal 50 karakter',
+  }),
   name: Joi.string().trim().min(1).max(100).optional().messages({
     'string.empty': 'Nama lengkap tidak boleh kosong',
     'string.max': 'Nama lengkap maksimal 100 karakter',

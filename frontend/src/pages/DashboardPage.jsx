@@ -1192,6 +1192,7 @@ export default function DashboardPage({
   };
 
   const useBackendSummary = Boolean(
+    activeSession &&
     dashboardSummary &&
     selectedDate &&
     dashboardSummary.date === selectedDate &&
@@ -1261,7 +1262,7 @@ export default function DashboardPage({
   const deltaPct = delta === null || !prevBersih ? null : Math.round((Math.abs(delta) / Math.abs(prevBersih)) * 100);
 
   // Rekap Shift (Pagi & Siang)
-  const useBackendShift = Boolean(dashboardSummary && selectedDate && dashboardSummary.date === selectedDate);
+  const useBackendShift = Boolean(activeSession && dashboardSummary && selectedDate && dashboardSummary.date === selectedDate);
   const shiftPagiMasuk = useBackendShift
     ? Number(dashboardSummary.per_shift?.pagi?.pemasukan ?? 0)
     : onDate.filter((t) => t.shift === 'pagi' && t.type === 'pemasukan').reduce((s, x) => s + Number(x.amount || 0), 0);

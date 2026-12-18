@@ -115,6 +115,7 @@ export async function extractTransactionProofRequest(file, { shift, paymentMetho
 
   const { data } = await api.post('/transactions/extract', formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 60000,
   });
   return data;
 }
