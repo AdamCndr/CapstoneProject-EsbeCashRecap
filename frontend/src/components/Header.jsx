@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Bell, Check, Download, LogOut, Plus, Search, Settings, User, Wallet, X } from 'lucide-react';
+import { ArrowLeft, Bell, Check, ChevronDown, Download, LogOut, Plus, Search, Settings, User, Wallet, X } from 'lucide-react';
 import { useMouseGlow } from '../hooks/useMouseGlow';
 
 const rp = (n) => 'Rp ' + Math.abs(n || 0).toLocaleString('id-ID');
@@ -516,14 +516,15 @@ const getInitials = (name) => {
 const STYLE_KEY = 'header-style';
 const HEADER_STYLES = [
   { id: 'notch', label: 'Notch', hint: 'Menggantung di tengah' },
-  { id: 'box', label: 'Kotak biasa', hint: 'Bar penuh di atas' },
+  { id: 'box', label: 'Rounded Square', hint: 'Bar melengkung di atas' },
+  { id: 'full', label: 'Full', hint: 'Bar penuh menempel tepi' },
 ];
 const MENU_ITEMS = '[role="menuitem"],[role="menuitemradio"]';
 
-function readStoredStyle() {
+function readStoredStyle(key = STYLE_KEY) {
   try {
-    const v = window.localStorage.getItem(STYLE_KEY);
-    return v === 'notch' || v === 'box' ? v : null;
+    const v = window.localStorage.getItem(key);
+    return v === 'notch' || v === 'box' || v === 'full' ? v : null;
   } catch {
     return null;
   }
@@ -536,8 +537,10 @@ function StyleThumb({ variant }) {
       <rect x="0.5" y="0.5" width="27" height="19" rx="3.5" stroke="currentColor" strokeOpacity="0.35" />
       {variant === 'notch' ? (
         <path d="M6 1Q10 1 10 5V7Q10 10 13 10H15Q18 10 18 7V5Q18 1 22 1Z" fill="currentColor" />
+      ) : variant === 'full' ? (
+        <rect x="1" y="1" width="26" height="6.5" fill="currentColor" />
       ) : (
-        <path d="M1 3.5A2.5 2.5 0 0 1 3.5 1H24.5A2.5 2.5 0 0 1 27 3.5V8H1Z" fill="currentColor" />
+        <rect x="2.5" y="2.5" width="23" height="6" rx="2" fill="currentColor" />
       )}
       <rect x="6" y="14" width="16" height="2" rx="1" fill="currentColor" fillOpacity="0.25" />
     </svg>
@@ -554,6 +557,7 @@ function StyleThumb({ variant }) {
  * Desain header bisa dipilih dari dropdown akun:
  *   - 'notch' : menggantung + sayap kiri/kanan (default)
  *   - 'box'   : bar persegi penuh lebar layar; info kas & aksi pindah ke dalam bar
+ *   - 'full'  : seperti 'box' tetapi menempel penuh ke tepi (tanpa sudut melengkung)
  * Di bawah xl (< 1280px) sayap tidak muat, jadi header otomatis memakai 'box' dan
  * opsi "Tampilan header" disembunyikan dari dropdown.
  * Di bawah md (< 768px) header memakai layout mobile khusus: info kas/shift di kiri,
@@ -577,15 +581,21 @@ export default function Header({
   ownerStats,
   onExportCSV,
   headerStyle: headerStyleProp,
-  defaultHeaderStyle = 'notch',
+  defaultHeaderStyle = 'full',
   onHeaderStyleChange,
   visible = true,
   className = '',
 }) {
   const tone = TONES[toneName] || TONES.dark;
 
+  const accountKey = currentUser?.id || currentUser?.username;
+  const styleStorageKey = accountKey ? `${STYLE_KEY}:${accountKey}` : STYLE_KEY;
+
   const [expanded, setExpanded] = useState(false);
-  const [styleState, setStyleState] = useState(() => readStoredStyle() ?? defaultHeaderStyle);
+  const [styleState, setStyleState] = useState(() => readStoredStyle(styleStorageKey) ?? defaultHeaderStyle);
+  useEffect(() => {
+    setStyleState(readStoredStyle(styleStorageKey) ?? defaultHeaderStyle);
+  }, [styleStorageKey, defaultHeaderStyle]);
   // Gaya tujuan (pilihan pengguna) vs gaya yang sedang digambar. Saat berganti, gaya lama
   // keluar dulu dengan animasinya sendiri, baru gaya baru masuk — tanpa potongan kasar.
   // Sayap notch hanya dipakai di >= xl. Di bawah itu header selalu 'box' supaya info kas
@@ -612,12 +622,14 @@ export default function Header({
     mq.addEventListener('change', sync);
     return () => mq.removeEventListener('change', sync);
   }, []);
-  const preferredVariant = (headerStyleProp ?? styleState) === 'box' ? 'box' : 'notch';
-  const variant = isXl ? preferredVariant : 'box';
+  const chosenStyle = headerStyleProp ?? styleState;
+  const preferredVariant = chosenStyle === 'box' || chosenStyle === 'full' ? chosenStyle : 'notch';
+  const variant = !isXl && preferredVariant === 'notch' ? 'full' : preferredVariant;
+  const [styleFolderOpen, setStyleFolderOpen] = useState(false);
   const [rendered, setRendered] = useState(variant);
   const [swapping, setSwapping] = useState(false);
   const refocusRef = useRef(false);
-  const isNotch = rendered !== 'box';
+  const isNotch = rendered === 'notch';
   const [showMenu, setShowMenu] = useState(false);
   const [mounted, setMounted] = useState(false);
   // Dropdown tetap terpasang selama animasi tutup berjalan
@@ -688,7 +700,7 @@ export default function Header({
     }
     setSwapping(true);
     // Tunggu animasi keluar gaya lama selesai
-    const exitMs = rendered === 'box' ? BOX_OUT : NOTCH_OUT + NOTCH_DELAY_OUT;
+    const exitMs = rendered !== 'notch' ? BOX_OUT : NOTCH_OUT + NOTCH_DELAY_OUT;
     const t = setTimeout(() => {
       setRendered(variant);
       setSwapping(false);
@@ -825,7 +837,7 @@ export default function Header({
   const chooseStyle = (next) => {
     setStyleState(next);
     try {
-      window.localStorage.setItem(STYLE_KEY, next);
+      window.localStorage.setItem(styleStorageKey, next);
     } catch {
       /* storage tidak tersedia: pilihan berlaku untuk sesi ini saja */
     }
@@ -844,8 +856,8 @@ export default function Header({
     : `Shift ${shift.label} · ${shift.time}`;
   const action = isOwner
     ? {
-      label: 'Ekspor Rekap CSV',
-      aria: 'Ekspor Rekap Kas CSV',
+      label: 'Export Recap',
+      aria: 'Export Recap Kas',
       onClick: onExportCSV,
       Icon: Download,
       iconAnim: 'group-hover:translate-y-0.5',
@@ -1009,32 +1021,34 @@ export default function Header({
                     )}
                   </button>
 
-                  {/* Notifikasi */}
-                  <button
-                    type="button"
-                    onClick={onNotificationsClick}
-                    aria-label={unreadCount > 0 ? `Notifikasi, ${unreadCount} belum dibaca` : 'Notifikasi'}
-                    className={`hdr-notif group ${iconBtn}`}
-                  >
-                    <span className="hdr-bell grid place-items-center" data-unread={unreadCount > 0}>
-                      <Bell className="h-4 w-4" />
-                    </span>
-                    {unreadCount > 0 && (
-                      <span
-                        key={unreadCount}
-                        aria-hidden="true"
-                        className="hdr-pop absolute -right-0.5 -top-0.5 flex h-[18px] min-w-[18px]"
-                      >
-                        <span className="hdr-ring absolute inset-0 rounded-full bg-[var(--amber-500)]" />
-                        <span
-                          className="relative flex h-full min-w-[18px] items-center justify-center rounded-full border-2 bg-[var(--amber-500)] px-1 text-[10px] font-semibold leading-none text-slate-900"
-                          style={{ borderColor: tone.shell }}
-                        >
-                          {unreadCount > 9 ? '9+' : unreadCount}
-                        </span>
+                  {/* Notifikasi (khusus Owner) */}
+                  {isOwner && (
+                    <button
+                      type="button"
+                      onClick={onNotificationsClick}
+                      aria-label={unreadCount > 0 ? `Notifikasi, ${unreadCount} belum dibaca` : 'Notifikasi'}
+                      className={`hdr-notif group ${iconBtn}`}
+                    >
+                      <span className="hdr-bell grid place-items-center" data-unread={unreadCount > 0}>
+                        <Bell className="h-4 w-4" />
                       </span>
-                    )}
-                  </button>
+                      {unreadCount > 0 && (
+                        <span
+                          key={unreadCount}
+                          aria-hidden="true"
+                          className="hdr-pop absolute -right-0.5 -top-0.5 flex h-[18px] min-w-[18px]"
+                        >
+                          <span className="hdr-ring absolute inset-0 rounded-full bg-[var(--amber-500)]" />
+                          <span
+                            className="relative flex h-full min-w-[18px] items-center justify-center rounded-full border-2 bg-[var(--amber-500)] px-1 text-[10px] font-semibold leading-none text-slate-900"
+                            style={{ borderColor: tone.shell }}
+                          >
+                            {unreadCount > 9 ? '9+' : unreadCount}
+                          </span>
+                        </span>
+                      )}
+                    </button>
+                  )}
 
                   {/* Akun */}
                   <div className="relative" ref={menuRef}>
@@ -1129,13 +1143,22 @@ export default function Header({
       ref={rootRef}
       data-header-root
       data-variant={isNotch ? 'notch' : 'box'}
-      className={`${isNotch ? 'pointer-events-none flex justify-center' : ''} sticky top-0 z-40 w-full ${className}`}
+      className={`${isNotch ? 'pointer-events-none flex justify-center' : ''} sticky top-0 z-40 ${
+        rendered === 'full'
+          ? 'w-[calc(100%+1.5rem)] -mx-3 lg:w-[calc(100%+3rem)] lg:-mx-6'
+          : 'w-full'
+      } ${className}`}
     >
       <style>{HEADER_CSS}</style>
       <header
         ref={headerRef}
-        className={`pointer-events-auto relative motion-reduce:!transition-none ${isNotch ? 'max-w-[calc(100vw-1.5rem)] sm:max-w-[calc(100vw-3.5rem)]' : 'w-full'
-          }`}
+        className={`pointer-events-auto relative motion-reduce:!transition-none ${
+          isNotch
+            ? 'max-w-[calc(100vw-1.5rem)] sm:max-w-[calc(100vw-3.5rem)]'
+            : rendered === 'box'
+              ? 'mt-1.5 lg:mt-2.5 w-full'
+              : 'w-full'
+        }`}
         style={{ willChange: 'transform', ...headerMotion }}
       >
         {/* Sayap — hanya mode notch (di DOM lebih dulu supaya tergambar di bawah notch tengah) */}
@@ -1146,11 +1169,10 @@ export default function Header({
                 {kasLabel}
               </span>
               <span
-                className={`block truncate transition-colors duration-300 ${
-                  isOwner
-                    ? 'text-xs text-[color:var(--wing-sub)]'
-                    : 'text-[13px] font-medium text-[color:var(--wing-fg)]'
-                }`}
+                className={`block truncate transition-colors duration-300 ${isOwner
+                  ? 'text-xs text-[color:var(--wing-sub)]'
+                  : 'text-[13px] font-medium text-[color:var(--wing-fg)]'
+                  }`}
               >
                 {subLabel}
               </span>
@@ -1179,7 +1201,12 @@ export default function Header({
         {/* Lapisan bentuk: notch (lengkung + flare) atau bar kotak (garis bawah tipis) */}
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[2]" style={{ filter: tone.shadow }}>
           <div
-            className={`absolute inset-0 ${isNotch ? 'rounded-b-[24px]' : `rounded-b-[20px] border border-t-0 ${tone.barBorder}`}`}
+            className={`absolute inset-0 ${isNotch
+              ? 'rounded-b-[24px]'
+              : rendered === 'full'
+                ? `rounded-none border-b ${tone.barBorder}`
+                : `rounded-[20px] border ${tone.barBorder}`
+              }`}
             style={{ background: tone.shell }}
           />
           {isNotch && (
@@ -1212,9 +1239,8 @@ export default function Header({
                 </span>
                 <span aria-hidden="true" className={`hidden h-7 w-px shrink-0 lg:block ${tone.divider}`} />
                 <span
-                  className={`hidden max-w-[16rem] truncate lg:block ${
-                    isOwner ? `text-xs ${tone.role}` : `text-sm font-medium ${tone.name}`
-                  }`}
+                  className={`hidden max-w-[16rem] truncate lg:block ${isOwner ? `text-xs ${tone.role}` : `text-sm font-medium ${tone.name}`
+                    }`}
                 >
                   {subLabel}
                 </span>
@@ -1308,34 +1334,36 @@ export default function Header({
               )}
             </div>
 
-            {/* Notifikasi */}
-            <button
-              type="button"
-              onClick={onNotificationsClick}
-              aria-label={
-                unreadCount > 0 ? `Notifikasi, ${unreadCount} belum dibaca` : 'Notifikasi'
-              }
-              className={`hdr-notif group relative grid h-10 w-10 shrink-0 place-items-center rounded-full transition-[transform,box-shadow,color] duration-200 hover:scale-110 active:scale-95 ${tone.notif} ${tone.accent} ${FOCUS}`}
-            >
-              <span className="hdr-bell grid place-items-center" data-unread={unreadCount > 0}>
-                <Bell className="h-[18px] w-[18px]" />
-              </span>
-              {unreadCount > 0 && (
-                <span
-                  key={unreadCount}
-                  aria-hidden="true"
-                  className="hdr-pop absolute -right-0.5 -top-0.5 flex h-[18px] min-w-[18px]"
-                >
-                  <span className="hdr-ring absolute inset-0 rounded-full bg-[var(--amber-500)]" />
-                  <span
-                    className="relative flex h-full min-w-[18px] items-center justify-center rounded-full border-2 bg-[var(--amber-500)] px-1 text-[10px] font-semibold leading-none text-slate-900"
-                    style={{ borderColor: tone.shell }}
-                  >
-                    {unreadCount > 9 ? '9+' : unreadCount}
-                  </span>
+            {/* Notifikasi (khusus Owner) */}
+            {isOwner && (
+              <button
+                type="button"
+                onClick={onNotificationsClick}
+                aria-label={
+                  unreadCount > 0 ? `Notifikasi, ${unreadCount} belum dibaca` : 'Notifikasi'
+                }
+                className={`hdr-notif group relative grid h-10 w-10 shrink-0 place-items-center rounded-full transition-[transform,box-shadow,color] duration-200 hover:scale-110 active:scale-95 ${tone.notif} ${tone.accent} ${FOCUS}`}
+              >
+                <span className="hdr-bell grid place-items-center" data-unread={unreadCount > 0}>
+                  <Bell className="h-[18px] w-[18px]" />
                 </span>
-              )}
-            </button>
+                {unreadCount > 0 && (
+                  <span
+                    key={unreadCount}
+                    aria-hidden="true"
+                    className="hdr-pop absolute -right-0.5 -top-0.5 flex h-[18px] min-w-[18px]"
+                  >
+                    <span className="hdr-ring absolute inset-0 rounded-full bg-[var(--amber-500)]" />
+                    <span
+                      className="relative flex h-full min-w-[18px] items-center justify-center rounded-full border-2 bg-[var(--amber-500)] px-1 text-[10px] font-semibold leading-none text-slate-900"
+                      style={{ borderColor: tone.shell }}
+                    >
+                      {unreadCount > 9 ? '9+' : unreadCount}
+                    </span>
+                  </span>
+                )}
+              </button>
+            )}
 
             <span
               aria-hidden="true"
@@ -1390,18 +1418,31 @@ export default function Header({
                     <Settings className="h-4 w-4 shrink-0 opacity-75" />
                     Setting akun
                   </button>
-                  {isXl && (
-                    <div
-                      role="group"
-                      aria-labelledby="header-style-label"
-                      className="hdr-menu-item px-0.5 pb-0.5 pt-2.5"
-                      style={{ '--i': 1 }}
+                  <div
+                    role="group"
+                    aria-labelledby="header-style-label"
+                    className="hdr-menu-item px-0.5 pb-0.5 pt-1"
+                    style={{ '--i': 1 }}
+                  >
+                    <button
+                      type="button"
+                      id="header-style-label"
+                      aria-expanded={styleFolderOpen}
+                      onClick={() => setStyleFolderOpen((prev) => !prev)}
+                      className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-sm transition ${tone.menuItem}`}
                     >
-                      <span id="header-style-label" className={`block px-2.5 pb-1.5 text-xs ${tone.role}`}>
-                        Tampilan header
+                      <span className="flex items-center gap-2.5">
+                        <StyleThumb variant={variant} />
+                        <span>Header style</span>
                       </span>
-                      <div className="flex flex-col gap-0.5">
-                        {HEADER_STYLES.map((opt) => {
+                      <ChevronDown
+                        className={`h-4 w-4 shrink-0 opacity-70 transition-transform duration-200 ${styleFolderOpen ? 'rotate-180' : ''}`}
+                        aria-hidden="true"
+                      />
+                    </button>
+                    {styleFolderOpen && (
+                      <div className="mt-1 flex flex-col gap-0.5 pl-2">
+                        {HEADER_STYLES.filter((opt) => isXl || opt.id !== 'notch').map((opt) => {
                           const active = variant === opt.id;
                           return (
                             <button
@@ -1424,9 +1465,9 @@ export default function Header({
                           );
                         })}
                       </div>
-                    </div>
-                  )}
-                  {isXl && onLogout && <div role="separator" className={`mx-2.5 my-1.5 h-px ${tone.divider}`} />}
+                    )}
+                  </div>
+                  {onLogout && <div role="separator" className={`mx-2.5 my-1.5 h-px ${tone.divider}`} />}
                   {onLogout && (
                     <button
                       type="button"

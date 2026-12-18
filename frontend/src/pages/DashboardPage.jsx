@@ -14,6 +14,8 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ExternalLink,
+  Eye,
   History,
   Search,
   X,
@@ -28,7 +30,9 @@ import {
 } from 'lucide-react';
 import { useTiltSurface } from '../hooks/useTiltSurface';
 import { useMouseGlow } from '../hooks/useMouseGlow';
+import OrbField, { OrbStyle, useOrbParallax, useOrbPulse } from '../components/ui/HeroOrbs';
 import { useSmoothResize } from '../hooks/useSmoothResize';
+import AnimatedModal from '../components/ui/AnimatedModal';
 
 // ── Animasi masuk halaman (selaras dengan Header: EASE_OUT + stagger) ─────────
 const EASE_OUT = 'cubic-bezier(0.22, 1, 0.36, 1)';
@@ -470,15 +474,13 @@ function ShiftSwitch({ value, onChange, compact = false }) {
       role="group"
       aria-label="Filter shift"
       style={{ background: PAGE_BG }}
-      className={`relative flex w-full items-stretch gap-1 sm:inline-flex sm:w-auto shadow-[var(--shadow-inset-hero)] ${
-        compact ? 'min-h-10 sm:min-h-11 rounded-xl p-1' : 'min-h-12 sm:min-h-14 rounded-2xl p-1.5'
-      }`}
+      className={`relative flex w-full items-stretch gap-1 sm:inline-flex sm:w-auto shadow-[var(--shadow-inset-hero)] ${compact ? 'min-h-10 sm:min-h-11 rounded-xl p-1' : 'min-h-12 sm:min-h-14 rounded-2xl p-1.5'
+        }`}
     >
       <span
         aria-hidden="true"
-        className={`absolute left-0 bg-[var(--royal-600)] shadow-[var(--shadow-indicator)] ${
-          compact ? 'bottom-1 top-1 rounded-lg' : 'bottom-1.5 top-1.5 rounded-xl'
-        }`}
+        className={`absolute left-0 bg-[var(--royal-600)] shadow-[var(--shadow-indicator)] ${compact ? 'bottom-1 top-1 rounded-lg' : 'bottom-1.5 top-1.5 rounded-xl'
+          }`}
         style={{
           width: ind?.w ?? 0,
           transform: `translateX(${ind?.x ?? 0}px)`,
@@ -497,9 +499,8 @@ function ShiftSwitch({ value, onChange, compact = false }) {
             type="button"
             aria-pressed={active}
             onClick={() => onChange(val)}
-            className={`relative z-10 flex min-w-0 flex-1 flex-col items-center justify-center leading-tight outline-none transition-[color,background-color,transform] duration-200 active:scale-95 focus-visible:ring-2 focus-visible:ring-[color:var(--royal-300)] motion-reduce:transition-none sm:flex-none ${
-              compact ? 'rounded-lg px-2.5 py-1 sm:px-3.5' : 'rounded-xl px-1.5 py-1.5 sm:px-5'
-            } ${active ? 'text-[var(--text-inverse)]' : 'text-[var(--text-main)]'}`}
+            className={`relative z-10 flex min-w-0 flex-1 flex-col items-center justify-center leading-tight outline-none transition-[color,background-color,transform] duration-200 active:scale-95 focus-visible:ring-2 focus-visible:ring-[color:var(--royal-300)] motion-reduce:transition-none sm:flex-none ${compact ? 'rounded-lg px-2.5 py-1 sm:px-3.5' : 'rounded-xl px-1.5 py-1.5 sm:px-5'
+              } ${active ? 'text-[var(--text-inverse)]' : 'text-[var(--text-main)]'}`}
           >
             <span className={compact ? 'text-xs font-semibold' : 'text-xs sm:text-sm font-semibold'}>{label}</span>
             {!compact && (
@@ -942,6 +943,26 @@ function MobileTxList({ rows, sort, setSort, columnFilters, setColumnFilters, co
   );
 }
 
+const HERO_ORBS = [
+  { className: '-left-32 -bottom-48 h-80 w-80', fillClass: 'bg-[var(--glass-soft)]', depth: 0.5, drift: 'b', dur: 29, phase: 11, delay: 200 },
+  { className: 'right-[22%] -top-10 h-24 w-24', fillClass: 'bg-[var(--glass-soft)]', depth: 0.9, alpha: 0.8, drift: 'a', dur: 19, phase: 4, delay: 380 },
+  { className: 'left-[30%] -bottom-6 h-16 w-16', fillClass: 'bg-[var(--glass-line)]', depth: 1.2, alpha: 0.55, drift: 'b', dur: 21, phase: 13, delay: 520 },
+  { className: 'hidden sm:block left-[46%] top-5 h-2 w-2', fillClass: 'bg-[var(--glass-line)]', depth: 2.4, drift: 'float', dur: 11, phase: 3, delay: 900 },
+  { className: 'hidden sm:block right-[7%] top-[56%] h-3 w-3', fillClass: 'bg-[var(--glass-line)]', depth: 2, drift: 'float', dur: 14, phase: 8, delay: 1050 },
+  { className: 'hidden sm:block left-[28%] top-[14%] h-1.5 w-1.5', fillClass: 'bg-[var(--glass-line)]', depth: 2.6, drift: 'twinkle', dur: 5.5, phase: 2, delay: 1100 },
+  { className: 'hidden sm:block right-[24%] top-[34%] h-2 w-2', fillClass: 'bg-[var(--glass-line)]', depth: 2.2, drift: 'twinkle', dur: 7.5, phase: 5, delay: 1200 },
+  { className: 'hidden sm:block right-[3%] bottom-[22%] h-2 w-2', fillClass: 'bg-[var(--glass-line)]', depth: 1.8, drift: 'twinkle', dur: 9, phase: 1, delay: 1300 },
+  { className: 'hidden sm:block left-[18%] bottom-[12%] h-2.5 w-2.5', fillClass: 'bg-[var(--glass-line)]', depth: 2, drift: 'rise', dur: 13, phase: 4, delay: 1000 },
+  { className: 'hidden sm:block left-[72%] bottom-[8%] h-2 w-2', fillClass: 'bg-[var(--glass-line)]', depth: 1.6, drift: 'rise', dur: 17, phase: 11, delay: 1150 },
+];
+
+const HERO_CARD_ORBS = [
+  { className: '-top-16 -right-14 h-56 w-56', fillClass: 'bg-[var(--glass-line)]', depth: 1, drift: 'a', dur: 23, phase: 7, delay: 340, pulse: true },
+  { className: '-bottom-20 left-6 h-52 w-52', fillClass: 'bg-[var(--glass-soft)]', depth: 1.5, drift: 'c', dur: 17, phase: 2, delay: 440 },
+  { className: '-top-6 left-[38%] h-20 w-20', fillClass: 'bg-[var(--glass-soft)]', depth: 1.1, alpha: 0.75, drift: 'b', dur: 25, phase: 9, delay: 560 },
+  { className: '-bottom-8 right-[18%] h-24 w-24', fillClass: 'bg-[var(--glass-line)]', depth: 1.3, alpha: 0.6, drift: 'a', dur: 20, phase: 15, delay: 640 },
+];
+
 export default function DashboardPage({
   transactions = [],
   dashboardSummary = null,
@@ -974,6 +995,7 @@ export default function DashboardPage({
   const [hoverIdx, setHoverIdx] = useState(null); // titik aktif di grafik arus kas
   const [tableOpen, setTableOpen] = useState(false); // ekspansi tabel data arus kas
   const [previewProofUrl, setPreviewProofUrl] = useState('');
+  const [proofZoom, setProofZoom] = useState(false);
   const [chartRef, chartW] = useElementWidth();
 
   // Animasi masuk: dua frame agar keadaan tersembunyi sempat ter-paint sebelum transisi
@@ -988,6 +1010,10 @@ export default function DashboardPage({
 
   // Glow latar hero: jauh lebih lebar daripada glow kartu.
   const heroGlow = useMouseGlow({ size: 420, opacity: 0.12 });
+
+  // Lingkaran dekoratif hero: parallax mouse + riak tipis saat tanggal/shift berubah.
+  const orbs = useOrbParallax();
+  const orbPulse = useOrbPulse(`${selectedDate}|${selectedShift}`);
 
   // Dua kartu bawah ikut berubah tinggi saat isinya berubah (mis. jumlah nota).
   useSmoothResize(tiltTrx.ref);
@@ -1382,13 +1408,14 @@ export default function DashboardPage({
       {/* HERO SECTION */}
       <section
         ref={heroGlow.ref}
-        onMouseMove={heroGlow.onMouseMove}
-        onMouseLeave={heroGlow.onMouseLeave}
+        onMouseMove={(e) => { heroGlow.onMouseMove(e); orbs.onMouseMove(e); }}
+        onMouseLeave={(e) => { heroGlow.onMouseLeave(e); orbs.onMouseLeave(e); }}
         className="relative overflow-hidden rounded-[22px] p-4 sm:p-5 lg:p-6 text-[var(--text-inverse)] shadow-[var(--shadow-royal-hero)]"
         style={{ background: 'var(--grad-hero)', ...reveal(0) }}
         aria-label="Sapaan dan ringkasan hari ini"
       >
-        <div className="absolute -left-32 -bottom-48 h-80 w-80 rounded-full bg-[var(--glass-soft)] pointer-events-none" />
+        <OrbStyle />
+        <OrbField layerRef={orbs.register} orbs={HERO_ORBS} />
         {/* Glow latar mengikuti mouse; CSS variable diwariskan dari <section>. */}
         <div aria-hidden="true" className="hero-glow pointer-events-none absolute inset-0 rounded-[22px]" />
 
@@ -1419,10 +1446,7 @@ export default function DashboardPage({
           {/* Tengah: ringkasan (3 kartu kaca sejajar) */}
           <div className="relative min-w-0">
             {/* Aksen bulat di belakang kartu (putih transparan, selaras dengan aksen lama) */}
-            <div aria-hidden="true" className="pointer-events-none absolute inset-0">
-              <div className="absolute -top-16 -right-14 h-56 w-56 rounded-full bg-[var(--glass-line)]" />
-              <div className="absolute -bottom-20 left-6 h-52 w-52 rounded-full bg-[var(--glass-soft)]" />
-            </div>
+            <OrbField layerRef={orbs.register} orbs={HERO_CARD_ORBS} pulse={orbPulse} />
             {/* Metrik: kas bersih dominan, sisanya pendukung */}
             <div className="relative grid grid-cols-2 gap-3 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]">
               <div
@@ -2056,9 +2080,13 @@ export default function DashboardPage({
                           {(x.paymentMethod || 'tunai').toLowerCase() !== 'tunai' && x.proofUrl ? (
                             <button
                               type="button"
-                              onClick={() => setPreviewProofUrl(x.proofUrl)}
-                              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--border-default)] bg-[var(--surface-card)] px-2.5 py-1 text-xs font-medium text-[var(--royal-600)] hover:bg-[var(--royal-50)]"
+                              onClick={() => {
+                                setProofZoom(false);
+                                setPreviewProofUrl(x.proofUrl);
+                              }}
+                              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--border-default)] bg-[var(--surface-card)] px-2.5 py-1 text-[11px] font-medium text-[var(--royal-600)] hover:bg-[var(--royal-50)]"
                             >
+                              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
                               Lihat
                             </button>
                           ) : (x.paymentMethod || 'tunai').toLowerCase() !== 'tunai' && (x.hasProof || x.paymentProofId) ? (
@@ -2072,30 +2100,75 @@ export default function DashboardPage({
                   })}
                 </tbody>
               </table>
-              {previewProofUrl && (
-                <div
-                  role="dialog"
-                  aria-modal="true"
-                  aria-label="Pratinjau bukti transaksi"
-                  onClick={() => setPreviewProofUrl('')}
-                  className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-                >
+              <AnimatedModal
+                open={Boolean(previewProofUrl)}
+                onClose={() => {
+                  setPreviewProofUrl('');
+                  setProofZoom(false);
+                }}
+                panelClassName="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)]"
+                ariaLabel="Pratinjau bukti transaksi"
+              >
+                <div className="flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-4 py-3 sm:px-5">
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-semibold text-[var(--text-main)]">Bukti Transaksi</h3>
+                    <p className="text-xs text-[var(--text-muted)]">Pratinjau lampiran bukti non-tunai</p>
+                  </div>
                   <button
                     type="button"
-                    onClick={() => setPreviewProofUrl('')}
-                    aria-label="Tutup pratinjau"
-                    className="absolute top-4 right-4 flex h-10 w-10 cursor-pointer items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
+                    onClick={() => {
+                      setPreviewProofUrl('');
+                      setProofZoom(false);
+                    }}
+                    aria-label="Tutup"
+                    className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text-main)]"
                   >
-                    <X className="h-5 w-5" aria-hidden="true" />
+                    <X className="h-4 w-4" aria-hidden="true" />
                   </button>
-                  <img
-                    src={previewProofUrl}
-                    alt="Bukti transaksi"
-                    onClick={(e) => e.stopPropagation()}
-                    className="max-h-[88vh] max-w-[92vw] rounded-2xl bg-[var(--surface-card)] object-contain shadow-2xl"
-                  />
                 </div>
-              )}
+
+                <div className="relative min-h-[12rem] flex-1 overflow-auto bg-[var(--surface-muted)] p-3 sm:p-4">
+                  {previewProofUrl && (
+                    <img
+                      src={previewProofUrl}
+                      alt="Bukti transaksi"
+                      onClick={() => setProofZoom((z) => !z)}
+                      className={`mx-auto rounded-lg bg-[var(--surface-card)] ${
+                        proofZoom
+                          ? 'max-w-none cursor-zoom-out'
+                          : 'max-h-[60vh] max-w-full cursor-zoom-in object-contain'
+                      }`}
+                    />
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between gap-3 border-t border-[var(--border-subtle)] px-4 py-3 sm:px-5">
+                  <p className="hidden text-xs text-[var(--text-muted)] sm:block">
+                    {proofZoom ? 'Klik gambar untuk memperkecil' : 'Klik gambar untuk memperbesar'}
+                  </p>
+                  <div className="flex items-center gap-2 max-sm:w-full max-sm:justify-end">
+                    <a
+                      href={previewProofUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] px-3 text-xs font-medium text-[var(--text-main)] hover:bg-[var(--surface-muted)]"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                      Buka asli
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPreviewProofUrl('');
+                        setProofZoom(false);
+                      }}
+                      className="inline-flex h-9 cursor-pointer items-center rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] px-4 text-xs font-medium text-[var(--text-main)] hover:bg-[var(--surface-muted)]"
+                    >
+                      Tutup
+                    </button>
+                  </div>
+                </div>
+              </AnimatedModal>
             </div>
           </>
         )}

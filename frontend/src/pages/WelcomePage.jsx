@@ -1,11 +1,19 @@
 import { useCallback, useEffect, useState } from 'react';
+import OrbField, { OrbStyle, useOrbParallax } from '../components/ui/HeroOrbs';
 import './WelcomePage.css';
+
+const WELCOME_ORBS = [
+  { className: '-bottom-36 -left-36 h-[28rem] w-[28rem]', fillClass: 'bg-white/10', depth: 0.5, drift: 'a', dur: 30, phase: 4, delay: 0 },
+  { className: '-top-32 -right-28 h-96 w-96', fillClass: 'bg-white/[0.07]', depth: 0.7, drift: 'b', dur: 34, phase: 10, delay: 120 },
+  { className: 'top-1/3 left-1/4 h-64 w-64', fillClass: 'bg-[rgba(147,197,253,0.10)]', depth: 0.85, drift: 'c', dur: 28, phase: 7, delay: 220 },
+];
 
 const HOLD_MS = 1900; // lama "Welcome" tampil sebelum mulai transisi
 const FADE_MS = 700; // sinkron dengan durasi cross-fade di CSS
 
 export default function WelcomePage({ user, onReveal, onDone }) {
   const [leaving, setLeaving] = useState(false);
+  const orbParallax = useOrbParallax();
 
   const finish = useCallback(() => onDone(), [onDone]);
 
@@ -36,9 +44,13 @@ export default function WelcomePage({ user, onReveal, onDone }) {
   const fullName = user?.name || user?.username || (user?.role === 'Pemilik' ? 'Pemilik' : 'Karyawan');
 
   return (
-    <div className={`welcome-overlay ${leaving ? 'is-leaving' : ''}`}>
-      {/* Fullscreen memakai grad-hero yang sama dengan hero Dashboard */}
-      <div className="welcome-decor" aria-hidden="true" />
+    <div
+      className={`welcome-overlay ${leaving ? 'is-leaving' : ''}`}
+      onMouseMove={orbParallax.onMouseMove}
+      onMouseLeave={orbParallax.onMouseLeave}
+    >
+      <OrbStyle />
+      <OrbField orbs={WELCOME_ORBS} register={orbParallax.register} />
 
       <div className="welcome-content">
         <h1 className="welcome-title">Welcome</h1>

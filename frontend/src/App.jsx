@@ -3,8 +3,9 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import { Bell, CheckCircle2, X } from 'lucide-react';
 import './App.css';
 import './components/Scrollbar.css';
-import { INITIAL_MOCK_TRANSACTIONS } from './data/mockData';
+import { INITIAL_MOCK_TRANSACTIONS, INITIAL_MOCK_CLOSED_SESSIONS } from './data/mockData';
 import Header from './components/Header';
+import AnimatedModal from './components/ui/AnimatedModal';
 import Navbar from './components/Navbar';
 import Scrollbar from './components/Scrollbar';
 import TopLoadingBar from './components/TopLoadingBar';
@@ -12,7 +13,7 @@ import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
 import TransactionFormPage from './pages/TransactionFormPage';
 import OcrConfirmationPage from './pages/OcrConfirmationPage';
-import HistoryPage from './pages/HistoryPage';
+import HistoryPage, { ExportModal } from './pages/HistoryPage';
 import UserManagementPage from './pages/UserManagementPage';
 import AccountSettingsPage from './pages/AccountSettingsPage';
 import CloseSessionPage from './pages/CloseSessionPage';
@@ -151,7 +152,7 @@ function MainApp() {
 
   // Polling foto terbaru dari HP untuk membuka halaman Catat Pendapatan Non-Tunai.
   const pollGlobalCaptures = useCallback(async () => {
-    if (!currentUser || !getStoredToken()) return;
+    if (USE_MOCK || !currentUser || !getStoredToken()) return;
     const res = await getRecentCaptures(1);
     const data = res?.data ?? res;
     const latest = Array.isArray(data?.captures) ? data.captures[0] : null;
@@ -170,7 +171,7 @@ function MainApp() {
   }, [currentUser]);
 
   usePolling(pollGlobalCaptures, 2000, {
-    enabled: Boolean(currentUser && getStoredToken()),
+    enabled: Boolean(!USE_MOCK && currentUser && getStoredToken()),
     immediate: true,
   });
 
@@ -227,13 +228,16 @@ function MainApp() {
   const [closedSessionFolders, setClosedSessionFolders] = useState(() => {
     try {
       const saved = localStorage.getItem('esbe_closed_session_recaps');
-      return saved ? JSON.parse(saved) : [];
+      const parsed = saved ? JSON.parse(saved) : null;
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      return USE_MOCK ? INITIAL_MOCK_CLOSED_SESSIONS : [];
     } catch {
-      return [];
+      return USE_MOCK ? INITIAL_MOCK_CLOSED_SESSIONS : [];
     }
   });
   const [ownerNotifications, setOwnerNotifications] = useState([]);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [headerExportOpen, setHeaderExportOpen] = useState(false);
 
   const isOwner = currentUser?.role === 'Pemilik';
 
@@ -325,6 +329,22 @@ function MainApp() {
     [ownerNotifications],
   );
 
+  const duplicateNotifications = useMemo(
+    () =>
+      transactions
+        .filter((t) => t.isDuplicate || t.status === 'perlu_ditinjau')
+        .map((t) => ({
+          id: `dup-${t.id}`,
+          trxId: t.id,
+          title: t.title || 'Transaksi non-tunai',
+          amount: Number(t.amount || 0),
+          date: t.date || '',
+          shift: t.shift || 'pagi',
+          createdByName: t.createdByName || null,
+        })),
+    [transactions],
+  );
+
   // Polling realtime untuk transaksi, ringkasan dashboard, dan sesi shift aktif
   const pollRealtimeDashboard = useCallback(async () => {
     await Promise.all([
@@ -339,62 +359,6 @@ function MainApp() {
     enabled: Boolean(currentUser && (USE_MOCK || getStoredToken())),
     immediate: true,
   });
-
-  useEffect(() => {
-    if (USE_MOCK || !currentUser || !getStoredToken()) return undefined;
-    let cancelled = false;
-    getAllTransactionsRequest()
-      .then((rows) => {
-        if (cancelled) return;
-        const cache = readProofCache();
-        setTransactions(
-          rows.map((row) => {
-            const cached =
-              cache[String(row.transaction_id)] ||
-              cache[String(row.payment_proof_id)] ||
-              '';
-            const mapped = mapBackendTransactionToUi(row, cached);
-            const cachedCat = getCategoryFromCache(row.transaction_id);
-            if (cachedCat) mapped.category = cachedCat;
-            return mapped;
-          })
-        );
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        if (err?.response?.status === 401) {
-          setStoredToken(null);
-          setCurrentUser(null);
-        } else {
-          console.error('Gagal memuat transaksi dari backend:', err);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [currentUser]);
-
-  useEffect(() => {
-    if (USE_MOCK || !isOwner || !getStoredToken()) return undefined;
-    let cancelled = false;
-    const req = selectedDate
-      ? getDashboardSummaryRequest(selectedDate).then((res) => {
-        if (cancelled) return;
-        setDashboardSummary(res?.data || null);
-        setRecapSummary(null);
-      })
-      : getRecapRequest({ groupBy: 'date' }).then((res) => {
-        if (cancelled) return;
-        setRecapSummary(res?.data || null);
-        setDashboardSummary(null);
-      });
-    req.catch((err) => {
-      if (!cancelled) console.error('Gagal memuat ringkasan dashboard:', err);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [isOwner, selectedDate]);
 
   // Handler Login: Pemilik dan Karyawan diarahkan langsung ke dashboard
   const handleLoginSuccess = (userData) => {
@@ -712,7 +676,9 @@ function MainApp() {
   const handleResetMockData = () => {
     if (confirm('Kembalikan data ke riwayat contoh awal?')) {
       setTransactions(INITIAL_MOCK_TRANSACTIONS);
+      setClosedSessionFolders(INITIAL_MOCK_CLOSED_SESSIONS);
       localStorage.setItem('esbe_mock_transactions', JSON.stringify(INITIAL_MOCK_TRANSACTIONS));
+      localStorage.setItem('esbe_closed_session_recaps', JSON.stringify(INITIAL_MOCK_CLOSED_SESSIONS));
     }
   };
 
@@ -885,8 +851,8 @@ function MainApp() {
               setSearchQuery={setSearchQuery}
               onAddTransaction={() => setCurrentPage('form')}
               ownerStats={ownerStats}
-              onExportCSV={handleExportCSV}
-              unreadCount={isOwner ? unreadNotifications.length : 0}
+              onExportCSV={() => setHeaderExportOpen(true)}
+              unreadCount={isOwner ? unreadNotifications.length + duplicateNotifications.length : 0}
               onNotificationsClick={() => {
                 if (isOwner) setNotifOpen((prev) => !prev);
               }}
@@ -1074,19 +1040,28 @@ function MainApp() {
         </div>
       )}
 
+      {/* MODAL EKSPOR DATA DARI HEADER */}
+      <ExportModal
+        open={headerExportOpen}
+        onClose={() => setHeaderExportOpen(false)}
+        transactions={transactions}
+        viewRows={activeTransactions}
+        viewDetail="Transaksi aktif"
+        viewSlug="rekap-kas-esbe"
+        defaultDay={selectedDate || new Date().toLocaleDateString('sv-SE')}
+      />
+
       {/* MODAL NOTIFIKASI OWNER */}
-      {isOwner && notifOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-start justify-end bg-slate-900/35 p-4 pt-20 backdrop-blur-[1px]"
-          onClick={() => setNotifOpen(false)}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Notifikasi tutup sesi"
+      {isOwner && (
+        <AnimatedModal
+          open={notifOpen}
+          onClose={() => setNotifOpen(false)}
+          backdropClassName="fixed inset-0 z-50 flex items-start justify-end bg-transparent p-4 pt-20"
+          backdropAnimClass="modal-backdrop-clear"
+          panelAnimClass="modal-panel-drop"
+          panelClassName="w-full max-w-md overflow-hidden rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)]"
+          ariaLabel="Notifikasi owner"
         >
-          <div
-            className="w-full max-w-md overflow-hidden rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)] shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
             <div className="flex items-center justify-between border-b border-[var(--border-default)] px-4 py-3">
               <div className="flex items-center gap-2">
                 <Bell className="h-4 w-4 text-[var(--royal-600)]" aria-hidden="true" />
@@ -1113,12 +1088,41 @@ function MainApp() {
               </div>
             </div>
             <div className="max-h-96 divide-y divide-[var(--border-default)] overflow-y-auto">
-              {ownerNotifications.length === 0 ? (
+              {ownerNotifications.length === 0 && duplicateNotifications.length === 0 ? (
                 <p className="px-4 py-8 text-center text-xs text-[var(--text-muted)]">
-                  Belum ada notifikasi tutup sesi dari karyawan.
+                  Belum ada notifikasi untuk saat ini.
                 </p>
               ) : (
-                ownerNotifications.map((n) => (
+                <>
+                  {duplicateNotifications.map((d) => (
+                    <div
+                      key={d.id}
+                      className="flex items-start justify-between gap-3 bg-[var(--amber-50,rgba(245,158,11,0.08))] px-4 py-3 text-xs"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <p className="font-semibold text-[var(--text-main)]">
+                          Indikasi duplikat · {d.trxId}
+                        </p>
+                        <p className="truncate text-[var(--text-muted)]">
+                          {d.title} ({d.date})
+                        </p>
+                        <p className="font-semibold text-[var(--amber-600,#d97706)] tabular-nums">
+                          Rp {d.amount.toLocaleString('id-ID')} · Perlu ditinjau
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNotifOpen(false);
+                          navigateToPage('history');
+                        }}
+                        className="shrink-0 cursor-pointer rounded-lg border border-[color:var(--amber-300,#fcd34d)] bg-[var(--surface-card)] px-2.5 py-1 font-medium text-[var(--amber-700,#b45309)] hover:bg-[var(--amber-50,rgba(245,158,11,0.12))]"
+                      >
+                        Tinjau
+                      </button>
+                    </div>
+                  ))}
+                  {ownerNotifications.map((n) => (
                   <div
                     key={n.id}
                     className={`flex items-start justify-between gap-3 px-4 py-3 text-xs ${
@@ -1148,11 +1152,11 @@ function MainApp() {
                       Lihat
                     </button>
                   </div>
-                ))
+                ))}
+                </>
               )}
             </div>
-          </div>
-        </div>
+        </AnimatedModal>
       )}
 
       {/* LOGIN + SAMBUTAN: satu komponen, tetap mounted sampai cross-fade selesai.

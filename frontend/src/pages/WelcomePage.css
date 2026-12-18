@@ -66,18 +66,6 @@ body.welcome-open {
   pointer-events: none;
 }
 
-/* Lingkaran dekoratif white/10, sama seperti di hero dashboard */
-.welcome-decor {
-  position: absolute;
-  left: -18vw;
-  bottom: -30vh;
-  width: min(86vw, 680px);
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: var(--glass-decor);
-  pointer-events: none;
-}
-
 /* Dua baris teks: Welcome + nama lengkap */
 .welcome-content {
   position: relative;

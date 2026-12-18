@@ -16,6 +16,13 @@ import { useTiltSurface } from '../hooks/useTiltSurface';
 import { useMouseGlow } from '../hooks/useMouseGlow';
 import { usePageReveal } from '../lib/motion';
 import { field, ico, iconBtn, Notice } from '../lib/ui';
+import OrbField, { OrbStyle, useOrbParallax } from '../components/ui/HeroOrbs';
+
+const ACCOUNT_ORBS = [
+  { className: '-bottom-36 -left-36 h-[24rem] w-[24rem]', fillClass: 'bg-white/10', depth: 0.5, drift: 'a', dur: 30, phase: 4, delay: 0 },
+  { className: '-top-28 -right-24 h-80 w-80', fillClass: 'bg-white/[0.07]', depth: 0.7, drift: 'b', dur: 34, phase: 10, delay: 120 },
+  { className: 'top-1/3 left-1/3 h-52 w-52', fillClass: 'bg-[rgba(147,197,253,0.10)]', depth: 0.85, drift: 'c', dur: 28, phase: 7, delay: 220 },
+];
 
 // ── Token gaya: disalin dari TransactionFormPage / DashboardPage agar tampilan identik ──
 const ICON_HOVER =
@@ -247,6 +254,7 @@ export default function AccountSettingsPage({ currentUser, onUserUpdated }) {
   const [submitting, setSubmitting] = useState(false);
   const [saved, setSaved] = useState(false);
   const [errors, setErrors] = useState({}); // { name, username, password } → pesan error per kolom
+  const orbParallax = useOrbParallax();
 
   const {
     message: feedback,
@@ -344,16 +352,24 @@ export default function AccountSettingsPage({ currentUser, onUserUpdated }) {
   return (
     <div className="space-y-3 sm:space-y-5">
       <style>{GLOW_CSS}</style>
+      <OrbStyle />
 
       {/* HERO SECTION */}
       <section
         ref={heroGlow.ref}
-        onMouseMove={heroGlow.onMouseMove}
-        onMouseLeave={heroGlow.onMouseLeave}
+        onMouseMove={(e) => {
+          heroGlow.onMouseMove(e);
+          orbParallax.onMouseMove(e);
+        }}
+        onMouseLeave={(e) => {
+          heroGlow.onMouseLeave(e);
+          orbParallax.onMouseLeave(e);
+        }}
         className="relative overflow-hidden rounded-[22px] p-4 sm:p-5 text-[var(--text-inverse)] shadow-[var(--shadow-royal-hero)] lg:p-6"
         style={{ background: 'var(--grad-hero)', ...reveal(0) }}
         aria-label="Setting akun"
       >
+        <OrbField orbs={ACCOUNT_ORBS} register={orbParallax.register} />
         {/* Aksen: cincin konsentris (garis tipis) di pojok kanan atas */}
         <div
           aria-hidden="true"
