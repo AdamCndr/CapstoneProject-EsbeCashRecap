@@ -315,7 +315,13 @@ def _run_extraction_sync(
     except ValueError:
         llm_timeout_sec = 20
 
-    needs_fallback = amount is None or is_blurry or confidence["amount"] < threshold
+    needs_fallback = (
+        amount is None
+        or is_blurry
+        or confidence["amount"] < threshold
+        or transaction_time is None
+        or confidence["transaction_time"] < threshold
+    )
     if needs_fallback and is_llm_fallback_ready():
         llm = LlmFallbackExtractor(
             api_key=os.getenv("GEMINI_API_KEY", "").strip(),
@@ -324,14 +330,40 @@ def _run_extraction_sync(
         )
         try:
             llm_result = llm.extract(photo, is_blurry=is_blurry)
-            if llm_result.get("amount") is not None or (
-                not _has_any_primary_field(ocr_result) and _has_any_primary_field(llm_result)
-            ):
-                ocr_result = llm_result
+            merged_fields: dict[str, Any] = {}
+            merged_confidences: dict[str, float] = {}
+            llm_contributed = False
+            for field in ("amount", "transaction_time", "transaction_id", "source"):
+                if ocr_result[field] is not None:
+                    merged_fields[field] = ocr_result[field]
+                    merged_confidences[field] = ocr_result["confidence"][field]
+                else:
+                    merged_fields[field] = llm_result.get(field)
+                    if merged_fields[field] is not None:
+                        llm_contributed = True
+                        merged_confidences[field] = llm_result["confidence"][field]
+
+            confidence, warnings = build_confidence_and_warnings(
+                amount=merged_fields["amount"],
+                transaction_time=merged_fields["transaction_time"],
+                transaction_id=merged_fields["transaction_id"],
+                source=merged_fields["source"],
+                base_conf=avg_ocr_conf,
+                field_confidences=merged_confidences,
+                is_blurry=is_blurry,
+            )
+            ocr_result = {
+                **merged_fields,
+                "confidence": confidence,
+                "warnings": warnings,
+            }
+            if llm_contributed:
                 method_used = "llm_fallback"
         except LlmFallbackError as exc:
             if not _has_any_primary_field(ocr_result):
                 raise APIError(exc.status_code, exc.code, exc.message) from exc
+            if "LLM_FALLBACK_FAILED" not in ocr_result["warnings"]:
+                ocr_result["warnings"].append("LLM_FALLBACK_FAILED")
 
     if not _has_any_primary_field(ocr_result):
         raise APIError(

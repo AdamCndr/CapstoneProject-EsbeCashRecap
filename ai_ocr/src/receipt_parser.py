@@ -165,12 +165,12 @@ def extract_nominal(text: str) -> Optional[int]:
 def extract_waktu(text: str) -> Optional[str]:
     """Mengekstrak tanggal dan jam transaksi dari teks struk."""
     patterns = [
-        # Format nama bulan: 24 Okt 2026 13:07:15, 12 Oct2026 09:24:50, 13 Okt 2026·15:30:39 WIB
-        rf'(\d{{1,2}}[\s/\-]+(?:{_MONTH_PATTERN})[\s/\-]*\d{{2,4}}(?:[\s,T·\-]+\d{{1,2}}[:.]\d{{2}}(?:[:.]\d{{2}})?)?)',
-        # Format numerik DD/MM/YYYY atau DD-MM-YYYY (opsional jam setelah spasi, T, ·, atau -)
-        r'(\d{1,2}[/\-]\d{1,2}[/\-]\d{2,4}(?:[\s,T·\-]+\d{1,2}[:.]\d{2}(?:[:.]\d{2})?)?)',
         # Format ISO: 2026-10-24 13:07:15
         r'(\d{4}-\d{2}-\d{2}(?:[\sT·]+\d{2}:\d{2}(?::\d{2})?)?)',
+        # Format nama bulan: 24 Okt 2026 13:07:15, 12 Oct2026 09:24:50, 13 Okt 2026·15:30:39 WIB
+        rf'(\d{{1,2}}[\s/\-]*(?:{_MONTH_PATTERN})[\s/\-]*\d{{2,4}}(?:[\s,T·\-]*\d{{1,2}}[:.]\d{{2}}(?:[:.]\d{{2}})?)?)',
+        # Format numerik DD/MM/YYYY atau DD-MM-YYYY (opsional jam setelah spasi, T, ·, atau -)
+        r'(\d{1,2}[/\-]\d{1,2}[/\-]\d{2,4}(?:[\s,T·\-]+\d{1,2}[:.]\d{2}(?:[:.]\d{2})?)?)',
     ]
     for pattern in patterns:
         match = re.search(pattern, text, flags=re.IGNORECASE)

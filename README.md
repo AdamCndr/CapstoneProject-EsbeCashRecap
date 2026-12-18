@@ -73,7 +73,7 @@ AI Extraction Service (FastAPI — ai_ocr/)
 
 #### C. Baseline Pipeline Ekstraksi (`RapidOCR + Spatial Parser`, 298 Sampel)
 - **Nominal:** `97.32%` | **Tanggal:** `70.81%` | **Sumber:** `72.82%` (naik ke `96.67%` dengan `sumber_classifier`) | **ID Transaksi (`VALID`):** `70.09%` | **Rata-rata Latensi:** `2.02s`
-- Kasus buram atau nominal yang tidak terbaca ditangani oleh fallback opsional **Gemini Vision (`gemini-3.5-flash-lite`)** dengan aturan *No Guessing* (field tidak terbaca wajib `null`, confidence `0.0`).
+- Fallback opsional **Gemini Vision (`gemini-3.5-flash-lite`)** dipicu jika nominal atau waktu transaksi belum terbaca, confidence salah satunya di bawah ambang, atau gambar buram. Hasil LLM hanya mengisi field OCR yang kosong; nilai OCR yang sudah valid dipertahankan dan confidence serta warnings dihitung ulang. Aturan *No Guessing* tetap berlaku: jika tanggal atau jam tidak terlihat, `transaction_time` tetap `null`, confidence `0.0`, dan warning `UNREADABLE_TIME`.
 
 ---
 

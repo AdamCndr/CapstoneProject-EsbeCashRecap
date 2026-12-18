@@ -1,12 +1,15 @@
 import json
 import os
 import re
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from PIL import Image
 
 PROMPT = """Baca gambar bukti pembayaran (QRIS atau transfer bank Indonesia) ini.
 Ekstrak HANYA data yang terlihat jelas. JANGAN menebak nilai yang buram atau tidak ada — isi null.
+transaction_time WAJIB diekstrak jika tanggal DAN jam terlihat pada bukti, termasuk format lokal Indonesia.
+Jika hanya tanggal yang terlihat tanpa jam, isi transaction_time dengan null; jangan mengarang jam atau memakai 00:00.
 Balas HANYA JSON valid dengan format persis:
 {
   "amount": <integer Rupiah tanpa titik/koma atau null>,
@@ -17,8 +20,8 @@ Balas HANYA JSON valid dengan format persis:
 }"""
 
 JSON_FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
-ISO_WIB_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+07:00$")
 PLACEHOLDER_VALUES = {"", "null", "none", "n/a", "na", "-", "unknown", "tidak diketahui"}
+WIB = timezone(timedelta(hours=7))
 
 
 class LlmFallbackError(Exception):
@@ -38,6 +41,25 @@ def _clean_optional_str(value: object) -> Optional[str]:
     if cleaned.lower() in PLACEHOLDER_VALUES:
         return None
     return cleaned
+
+
+def _normalize_transaction_time(value: Optional[str]) -> Optional[str]:
+    if not value:
+        return None
+    normalized = re.sub(r"\s+(?:WIB)$", "", value, flags=re.IGNORECASE).strip()
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", normalized):
+        return None
+    if normalized.endswith(("Z", "z")):
+        normalized = normalized[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(normalized)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=WIB)
+    else:
+        parsed = parsed.astimezone(WIB)
+    return parsed.isoformat(timespec="seconds")
 
 
 def build_confidence_and_warnings(
@@ -92,7 +114,7 @@ def parse_llm_json(raw_text: str, is_blurry: bool = False) -> dict[str, Any]:
     )
 
     raw_time = _clean_optional_str(payload.get("transaction_time"))
-    transaction_time = raw_time if raw_time and ISO_WIB_RE.match(raw_time) else None
+    transaction_time = _normalize_transaction_time(raw_time)
 
     transaction_id = _clean_optional_str(payload.get("transaction_id"))
 

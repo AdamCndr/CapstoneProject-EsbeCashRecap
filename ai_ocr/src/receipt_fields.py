@@ -34,9 +34,9 @@ CURRENCY_AMOUNT = re.compile(
     re.IGNORECASE,
 )
 DATE_AND_TIME = re.compile(
-    r"\b(\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}[/-]\d{4}|"
-    r"\d{1,2}[ \t]*[A-Za-z]{3,9}[ \t]*\d{4})[T,\s]*"
-    r"(\d{1,2}:\d{2}(?::\d{2})?)\b"
+    r"\b(\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|"
+    r"\d{1,2}[ \t]*[A-Za-z]{3,9}[ \t]*\d{2,4})[T,\s·]*"
+    r"(\d{1,2})[:.](\d{2})(?:[:.](\d{2}))?\b"
 )
 
 
@@ -97,13 +97,13 @@ def read_transaction_time(text):
     if not match:
         return None
 
-    date, time = match.groups()
+    date, hour, minute, second = match.groups()
     date = extract_tanggal_iso(date)
     if date is None:
         return None
-    time_format = "%H:%M:%S" if time.count(":") == 2 else "%H:%M"
+    time = f"{int(hour):02d}:{minute}:{second or '00'}"
     try:
-        parsed = datetime.strptime(f"{date} {time}", f"%Y-%m-%d {time_format}")
+        parsed = datetime.strptime(f"{date} {time}", "%Y-%m-%d %H:%M:%S")
     except ValueError:
         return None
     return parsed.replace(tzinfo=WIB).isoformat()

@@ -39,6 +39,18 @@ class ReceiptFieldsTest(unittest.TestCase):
                 result = read_receipt(["TransferSuccessful", timestamp])
                 self.assertEqual(result["transaction_time"], "2026-12-01T19:22:03+07:00")
 
+    def test_common_indonesian_datetime_formats_are_normalized_to_wib(self):
+        for timestamp, expected in (
+            ("2026-12-10 09:15:00", "2026-12-10T09:15:00+07:00"),
+            ("10/12/2026 09:15:00", "2026-12-10T09:15:00+07:00"),
+            ("10-12-2026 09:15", "2026-12-10T09:15:00+07:00"),
+            ("10 Des 2026 09:15 WIB", "2026-12-10T09:15:00+07:00"),
+            ("10 Des 2026 09.15.00", "2026-12-10T09:15:00+07:00"),
+        ):
+            with self.subTest(timestamp=timestamp):
+                result = read_receipt([timestamp])
+                self.assertEqual(result["transaction_time"], expected)
+
     def test_fee_and_date_without_a_clock_leave_the_missing_fields_empty(self):
         result = read_receipt(["TransferSuccessful", "01Dec2026", "Fee", "IDR2,500.00"])
         self.assertIsNone(result["amount"])

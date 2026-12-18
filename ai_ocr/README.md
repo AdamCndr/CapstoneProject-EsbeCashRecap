@@ -20,7 +20,9 @@ Layanan ekstraksi bukti pembayaran berbasis **FastAPI** untuk tim Capstone ASAH 
    - **`nominal_ranker.joblib` (`MLP_NeuralNet`)**: memilih kandidat nominal terbaik jika rule-based belum menemukannya (`prob >= 0.75`) dan mengkalibrasi `confidence.amount`.
    - **`sumber_classifier.joblib` (`LogisticRegression`)**: memprediksi bank/e-wallet pengirim (`prob >= 0.45`) jika rule-based kosong.
 6. **Conditional Gemini Vision Fallback (`llm_fallback.py`)**
-   - Dipicu hanya jika `ENABLE_LLM_FALLBACK=true` dengan `GEMINI_API_KEY` aktif **dan** `amount` kosong, gambar buram (`is_blurry`), atau `confidence.amount < OCR_CONFIDENCE_THRESHOLD` (default `0.7`).
+   - Dipicu hanya jika `ENABLE_LLM_FALLBACK=true` dengan `GEMINI_API_KEY` aktif **dan** `amount` kosong, `transaction_time` kosong, gambar buram (`is_blurry`), atau confidence amount/waktu di bawah `OCR_CONFIDENCE_THRESHOLD` (default `0.7`).
+   - Hasil LLM digabungkan dengan OCR: hanya field OCR yang kosong yang diisi, sedangkan nilai OCR valid dipertahankan. Confidence dan warnings dihitung ulang dari hasil gabungan.
+   - Tetap mematuhi aturan *No Guessing*: jika tanggal atau jam tidak terlihat di bukti, `transaction_time` tetap `null`, confidence `0.0`, dan warning `UNREADABLE_TIME`.
    - Menggunakan model `gemini-3.5-flash-lite` dengan batas timeout (`LLM_TIMEOUT_SEC`) dan penanganan error kuota (`429`/`503`/`504`).
 
 ---

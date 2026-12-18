@@ -155,6 +155,7 @@ class ApiExtractTests(unittest.TestCase):
 
         self.assertEqual(res_partial["data"]["amount"], 50000)
         self.assertEqual(res_partial["data"]["method_used"], "ocr")
+        self.assertIn("LLM_FALLBACK_FAILED", res_partial["data"]["warnings"])
 
     def test_parse_llm_json_enforces_no_guessing_and_strips_fences(self):
         parsed = parse_llm_json(
@@ -168,6 +169,61 @@ class ApiExtractTests(unittest.TestCase):
         self.assertEqual(parsed["confidence"]["transaction_id"], 0.0)
         self.assertIn("UNREADABLE_TIME", parsed["warnings"])
         self.assertIn("UNREADABLE_TRANSACTION_ID", parsed["warnings"])
+
+    def test_parse_llm_json_normalizes_naive_datetime_to_wib(self):
+        parsed = parse_llm_json(
+            '{"amount": 42000, "transaction_time": "2026-12-10 09:15:00", '
+            '"transaction_id": null, "source": null, "confidence": 0.9}'
+        )
+        self.assertEqual(parsed["transaction_time"], "2026-12-10T09:15:00+07:00")
+        self.assertEqual(parsed["confidence"]["transaction_time"], 0.9)
+        self.assertNotIn("UNREADABLE_TIME", parsed["warnings"])
+
+        date_only = parse_llm_json(
+            '{"amount": null, "transaction_time": "2026-12-10", '
+            '"transaction_id": null, "source": null}'
+        )
+        self.assertIsNone(date_only["transaction_time"])
+        self.assertEqual(date_only["confidence"]["transaction_time"], 0.0)
+        self.assertIn("UNREADABLE_TIME", date_only["warnings"])
+
+    def test_extract_uses_llm_to_fill_unreadable_time_without_losing_ocr_amount(self):
+        raw = _make_png_bytes(320, 200)
+        partial_ocr = (
+            ([([[0, 0], [100, 0], [100, 20], [0, 20]], "Total Bayar Rp 50.000", 0.95)], 0.02)
+        )
+        llm_instance = MagicMock()
+        llm_instance.extract.return_value = {
+            "amount": None,
+            "transaction_time": "2026-12-10T09:15:00+07:00",
+            "transaction_id": None,
+            "source": None,
+            "confidence": {
+                "amount": 0.0,
+                "transaction_time": 0.93,
+                "transaction_id": 0.0,
+                "source": 0.0,
+            },
+            "warnings": ["UNREADABLE_AMOUNT", "UNREADABLE_TRANSACTION_ID", "UNREADABLE_SOURCE"],
+        }
+
+        with (
+            patch.dict(os.environ, {"ENABLE_LLM_FALLBACK": "true", "GEMINI_API_KEY": "fake-key"}),
+            patch.object(api, "ocr_engine", return_value=partial_ocr),
+            patch.object(api, "is_ocr_ready", return_value=True),
+            patch.object(api.preprocessor, "process_pil", return_value={"is_blurry": False, "image": Image.new("RGB", (320, 200))}),
+            patch.object(api, "LlmFallbackExtractor", return_value=llm_instance),
+        ):
+            res = asyncio.run(api.extract(_make_upload(raw, "partial.png")))
+
+        data = res["data"]
+        llm_instance.extract.assert_called_once()
+        self.assertEqual(data["amount"], 50000)
+        self.assertEqual(data["transaction_time"], "2026-12-10T09:15:00+07:00")
+        self.assertEqual(data["method_used"], "llm_fallback")
+        self.assertGreater(data["confidence"]["amount"], 0.8)
+        self.assertGreater(data["confidence"]["transaction_time"], 0.8)
+        self.assertNotIn("UNREADABLE_TIME", data["warnings"])
 
     def test_extract_fixture_end_to_end(self):
         if not FIXTURE_PATH.exists() or not api.is_ocr_ready():
