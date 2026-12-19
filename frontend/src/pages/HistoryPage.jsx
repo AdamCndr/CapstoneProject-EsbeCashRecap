@@ -1478,7 +1478,7 @@ export default function HistoryPage({
                               </p>
                             </div>
                             <div className="flex items-center gap-2">
-                              {userRole === 'Pemilik' && list.length > 0 && (
+                              {list.length > 0 && (
                                 <button
                                   type="button"
                                   onClick={() => {
