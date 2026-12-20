@@ -1068,8 +1068,14 @@ export default function DashboardPage({
     return { greeting: 'Selamat malam', greetIcon: Moon };
   }, [nowHour]);
 
-  // Nama lengkap pengguna (sesuaikan nama field dengan objek user di aplikasi lu)
-  const fullName = currentUser?.fullName || currentUser?.full_name || currentUser?.name || 'Pak Bambang';
+  // Nama lengkap pengguna dari profil/database
+  const fullName =
+    currentUser?.fullName ||
+    currentUser?.full_name ||
+    currentUser?.fullname ||
+    currentUser?.name ||
+    currentUser?.username ||
+    'Pengguna';
 
   // Transaksi pada tanggal terpilih
   const onDate = useMemo(() => {
@@ -1431,7 +1437,7 @@ export default function DashboardPage({
               </h1>
             </div>
             {isOwner && (
-              <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
+              <div className="flex flex-row items-end gap-2 sm:flex-wrap sm:gap-3">
                 <DateField value={selectedDate} onChange={setSelectedDate} />
                 {!lockedShift ? (
                   <ShiftSwitch value={selectedShift} onChange={setSelectedShift} />
