@@ -250,7 +250,7 @@ function MainApp() {
   const [selectedDate, setSelectedDate] = useState(() =>
     USE_MOCK ? '2026-11-20' : new Date().toLocaleDateString('sv-SE')
   );
-  const [uploadInitialTrxId, setUploadInitialTrxId] = useState('');
+  const [, setUploadInitialTrxId] = useState('');
   const [incomingCapture, setIncomingCapture] = useState(null);
   const captureInitRef = useRef(false);
   const lastCaptureIdRef = useRef(null);
@@ -285,21 +285,27 @@ function MainApp() {
   const [displayPage, setDisplayPage] = useState(currentPage);
   const [pageLeaving, setPageLeaving] = useState(false);
   const [pageEnter, setPageEnter] = useState(false);
+  const [targetPage, setTargetPage] = useState(currentPage);
   const hasUser = !!currentUser;
 
-  useEffect(() => {
+  // Derive transition flags during render so the effect only owns the exit timer.
+  if (currentPage !== targetPage) {
+    setTargetPage(currentPage);
     if (currentPage === displayPage) {
       setPageLeaving(false);
-      return undefined;
-    }
-    // Tanpa animasi saat login/logout (overlay masih tampil) atau reduced motion
-    if (!hasUser || !appRevealed || prefersReducedMotion()) {
+    } else if (!hasUser || !appRevealed || prefersReducedMotion()) {
       setDisplayPage(currentPage);
       setPageLeaving(false);
       setPageEnter(false);
+    } else {
+      setPageLeaving(true);
+    }
+  }
+
+  useEffect(() => {
+    if (currentPage === displayPage || !hasUser || !appRevealed || prefersReducedMotion()) {
       return undefined;
     }
-    setPageLeaving(true);
     const t = setTimeout(() => {
       setDisplayPage(currentPage);
       setPageLeaving(false);
@@ -483,9 +489,10 @@ function MainApp() {
   };
 
   // Verifikasi sesi JWT saat aplikasi dimuat jika token tersimpan
+  const initialUserRef = useRef(currentUser);
   useEffect(() => {
     const token = getStoredToken();
-    if (!token || !currentUser) return;
+    if (!token || !initialUserRef.current) return;
     let cancelled = false;
     getMeRequest()
       .then((res) => {
@@ -659,21 +666,6 @@ function MainApp() {
       throw new Error(extractBackendErrorMessage(err, 'Gagal menyimpan transaksi ke server.'), {
         cause: err,
       });
-    }
-  };
-
-  // Handler Update / Lampirkan Bukti
-  const handleUpdateProof = (trxId, proofUrl) => {
-    const target = transactions.find((t) => t.id === trxId);
-    if (!USE_MOCK && target) {
-      saveProofToCache(target.transactionId || trxId, proofUrl);
-    }
-    const updated = transactions.map((t) =>
-      t.id === trxId ? { ...t, proofUrl, hasProof: Boolean(proofUrl || t.paymentProofId) } : t
-    );
-    setTransactions(updated);
-    if (USE_MOCK) {
-      localStorage.setItem('esbe_mock_transactions', JSON.stringify(updated));
     }
   };
 
@@ -886,63 +878,6 @@ function MainApp() {
     };
   }, [transactions, selectedDate, dashboardSummary, recapSummary]);
 
-  // Handler Ekspor Rekap Kas CSV untuk Owner
-  const handleExportCSV = async () => {
-    let exportList = transactions;
-    if (!USE_MOCK && getStoredToken()) {
-      try {
-        const rows = await getAllTransactionsRequest();
-        if (Array.isArray(rows) && rows.length > 0) {
-          exportList = rows.map((row) => mapBackendTransactionToUi(row));
-        }
-      } catch {
-        /* gunakan state transactions yang sudah ter-load bila gagal refresh */
-      }
-    }
-
-    if (!exportList.length) {
-      alert('Belum ada transaksi untuk diekspor.');
-      return;
-    }
-    const today = new Date().toLocaleDateString('sv-SE');
-    const headers = [
-      'ID Transaksi',
-      'Tanggal',
-      'Waktu',
-      'Keterangan',
-      'Kategori',
-      'Shift',
-      'Metode Pembayaran',
-      'Jenis Kas',
-      'Nominal (Rp)',
-      'Catatan',
-      'Bukti Nota'
-    ];
-    const rows = exportList.map((t) => [
-      t.id,
-      t.date,
-      t.time || '-',
-      `"${(t.title || '').replace(/"/g, '""')}"`,
-      `"${(t.category || '').replace(/"/g, '""')}"`,
-      t.shift,
-      t.paymentMethod,
-      t.type,
-      t.amount,
-      `"${(t.notes || '').replace(/"/g, '""')}"`,
-      (t.proofUrl || t.hasProof || t.paymentProofId) ? 'Ada Bukti' : 'Tanpa Nota'
-    ]);
-    const csvContent =
-      'data:text/csv;charset=utf-8,\uFEFF' +
-      [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `rekap_kas_esbe_${today}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
   const navigateToPage = useCallback((page, opts) => {
     if (page === 'upload' && opts?.transactionId) {
       setUploadInitialTrxId(opts.transactionId);
@@ -1049,6 +984,7 @@ function MainApp() {
             >
 
               {/* RENDER HALAMAN SESUAI TAB AKTIF */}
+              <Suspense fallback={null}>
               {displayPage === 'dashboard' && (
                 <DashboardPage
                   transactions={activeTransactions}
@@ -1170,6 +1106,7 @@ function MainApp() {
                   </button>
                 </div>
               )}
+              </Suspense>
             </main>
           </div>
         </div>
