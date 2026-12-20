@@ -64,7 +64,7 @@ describe('getStoredToken / setStoredToken', () => {
 describe('Request interceptor: Authorization header', () => {
   it('menambahkan header Authorization jika token tersedia', async () => {
     store[TOKEN_STORAGE_KEY] = 'Bearer-test-token';
-    mock.onGet('/auth/me').reply((config) => {
+    mock.onGet('/auth/me').reply(() => {
       return [200, { status: 'success', data: { user: { id: 1, username: 'adam', role: 'owner' } } }];
     });
 
@@ -75,7 +75,7 @@ describe('Request interceptor: Authorization header', () => {
   });
 
   it('tidak menambahkan header Authorization jika token kosong', async () => {
-    mock.onGet('/auth/me').reply((config) => {
+    mock.onGet('/auth/me').reply(() => {
       return [200, { status: 'success', data: { user: { id: 1, username: 'adam', role: 'owner' } } }];
     });
 

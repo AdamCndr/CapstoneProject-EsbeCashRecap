@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import OrbField, { OrbStyle, useOrbParallax } from '../components/ui/HeroOrbs';
+import OrbField, { OrbStyle } from '../components/ui/HeroOrbs';
+import { useOrbParallax } from '../hooks/useOrbEffects';
 import './WelcomePage.css';
 
 const WELCOME_ORBS = [

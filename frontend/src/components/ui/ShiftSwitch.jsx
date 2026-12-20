@@ -1,5 +1,6 @@
 import { Check, Clock } from 'lucide-react';
-import { ico, motion, shiftHours } from '../../lib/ui';
+import { motion } from '../../lib/ui';
+import { ico, shiftHours } from '../../lib/uiData';
 
 const OPTIONS = [
   {

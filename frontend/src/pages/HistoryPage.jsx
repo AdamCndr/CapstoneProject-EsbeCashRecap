@@ -1,14 +1,11 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  ArrowDown,
   ArrowLeftRight,
   ArrowUp,
   ArrowUpDown,
   Check,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Download,
   ExternalLink,
   Eye,
@@ -18,11 +15,8 @@ import {
   FolderOpen,
   ImageOff,
   Paperclip,
-  Plus,
   RotateCcw,
-  SlidersHorizontal,
   Sunset,
-  Trash2,
   Wallet,
   X,
   ZoomIn,
@@ -31,21 +25,16 @@ import {
 import { formatRupiah } from '../data/mockData';
 import { useTiltSurface } from '../hooks/useTiltSurface';
 import { useMouseGlow } from '../hooks/useMouseGlow';
-import OrbField, { OrbStyle, useOrbParallax, useOrbPulse } from '../components/ui/HeroOrbs';
+import OrbField, { OrbStyle } from '../components/ui/HeroOrbs';
+import { useOrbParallax, useOrbPulse } from '../hooks/useOrbEffects';
 import { useSmoothResize } from '../hooks/useSmoothResize';
-import ColumnFilterSelect from '../components/ui/ColumnFilterSelect';
-import EmptyNote from '../components/ui/EmptyNote';
-import TxSearch from '../components/ui/TxSearch';
 import {
   btnSecondary,
   card,
-  ico,
   iconBtn,
-  methodIcon,
-  methodLabel,
-  motion,
-  ShiftTag
+  motion
 } from '../lib/ui';
+import { ico, methodLabel } from '../lib/uiData';
 import { printPdf } from '../lib/ExportPDF';
 import ExportMenu from '../components/ui/ExportMenu';
 
@@ -88,10 +77,6 @@ function LiveClock() {
 // Tombol di atas latar hero (sama dengan kontrol hero di Dashboard)
 const heroBtn =
   'inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-[var(--surface-app)] px-3.5 text-sm max-sm:w-full sm:min-h-11 sm:justify-start sm:px-4 font-semibold text-[var(--text-main)] shadow-[var(--shadow-inset-hero)] outline-none transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[var(--shadow-inset-hero-hover)] active:translate-y-0 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[color:var(--ring-on-dark)] motion-reduce:transition-none';
-const heroBtnGhost =
-  'inline-flex min-h-10 items-center gap-2 rounded-2xl px-3 text-sm font-medium sm:min-h-11 text-[var(--text-inverse)] outline-none transition-all duration-200 hover:bg-[var(--glass-line)] active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[color:var(--ring-on-dark)] motion-reduce:transition-none';
-
-// Animasi hover icon: sama dengan halaman Transaksi/OCR. Dipasang di icon; elemen induknya harus punya class `group`.
 const ICON_HOVER = 'transition-transform duration-200 group-hover:scale-110 group-hover:-rotate-6 motion-reduce:transition-none';
 const iconCls = (extra = '') => `${ico?.className ?? 'h-4 w-4'} ${extra} ${ICON_HOVER}`;
 
@@ -201,33 +186,29 @@ const ARCHIVE_CSS = `
 // supaya dropdown (mis. menu Ekspor) tidak terpotong.
 function Collapsible({ open, children }) {
   const [phase, setPhase] = useState(open ? 'open' : 'closed'); // closed | enter | opening | open | closing
+  const [openTarget, setOpenTarget] = useState(open);
+  if (openTarget !== open) {
+    setOpenTarget(open);
+    if (prefersReducedMotion()) setPhase(open ? 'open' : 'closed');
+    else if (open) setPhase((p) => (p === 'closed' ? 'enter' : p));
+    else setPhase((p) => (p === 'closed' ? p : 'closing'));
+  }
   useEffect(() => {
-    let id1;
-    let id2;
-    let timer;
+    if (prefersReducedMotion()) return undefined;
     if (open) {
-      if (prefersReducedMotion()) {
-        setPhase('open');
-        return undefined;
-      }
-      setPhase((p) => (p === 'closed' ? 'enter' : p));
-      id1 = requestAnimationFrame(() => {
+      let id2;
+      const id1 = requestAnimationFrame(() => {
         id2 = requestAnimationFrame(() => setPhase('opening'));
       });
-      timer = setTimeout(() => setPhase('open'), COLLAPSE_IN + 60);
-    } else {
-      if (prefersReducedMotion()) {
-        setPhase('closed');
-        return undefined;
-      }
-      setPhase((p) => (p === 'closed' ? p : 'closing'));
-      timer = setTimeout(() => setPhase('closed'), COLLAPSE_OUT + 40);
+      const timer = setTimeout(() => setPhase('open'), COLLAPSE_IN + 60);
+      return () => {
+        cancelAnimationFrame(id1);
+        cancelAnimationFrame(id2);
+        clearTimeout(timer);
+      };
     }
-    return () => {
-      cancelAnimationFrame(id1);
-      cancelAnimationFrame(id2);
-      clearTimeout(timer);
-    };
+    const timer = setTimeout(() => setPhase('closed'), COLLAPSE_OUT + 40);
+    return () => clearTimeout(timer);
   }, [open]);
 
   if (phase === 'closed') return null;
@@ -259,14 +240,15 @@ function Collapsible({ open, children }) {
 function CountUp({ value, delay = 0, duration = 1100, format, className }) {
   const target = Number(value);
   const valid = Number.isFinite(target);
-  const [shown, setShown] = useState(() => (valid && !prefersReducedMotion() ? 0 : target));
+  const instant = prefersReducedMotion();
+  const [shown, setShown] = useState(() => (valid && !instant ? 0 : target));
   const fromRef = useRef(shown);
   const firstRef = useRef(true);
+  if (valid && instant && shown !== target) setShown(target);
   useEffect(() => {
     if (!valid) return undefined;
-    if (prefersReducedMotion()) {
+    if (instant) {
       fromRef.current = target;
-      setShown(target);
       return undefined;
     }
     const from = fromRef.current;
@@ -292,7 +274,7 @@ function CountUp({ value, delay = 0, duration = 1100, format, className }) {
       clearTimeout(timer);
       cancelAnimationFrame(raf);
     };
-  }, [target, valid, delay, duration]);
+  }, [target, valid, delay, duration, instant]);
   const out = valid ? Math.round(shown) : value;
   return <span className={className}>{format ? format(out) : out}</span>;
 }
@@ -334,14 +316,16 @@ function Switch({ checked, onChange, label, hint }) {
 function Expand({ open, children }) {
   const instant = prefersReducedMotion();
   const [clip, setClip] = useState(!open);
+  const [clipTarget, setClipTarget] = useState(open);
+  if (clipTarget !== open) {
+    setClipTarget(open);
+    if (!open) setClip(true);
+  }
   useEffect(() => {
-    if (!open) {
-      setClip(true);
-      return undefined;
-    }
+    if (!open || !clip) return undefined;
     const t = setTimeout(() => setClip(false), instant ? 0 : 480);
     return () => clearTimeout(t);
-  }, [open, instant]);
+  }, [open, instant, clip]);
   return (
     <div
       aria-hidden={!open}
@@ -370,30 +354,33 @@ function Expand({ open, children }) {
 
 function SortMenu({ label, value, options, onChange }) {
   const [open, setOpen] = useState(false);
-  const [mounted, setMounted] = useState(false);
-  const [shown, setShown] = useState(false);
+  const [mounted, setMounted] = useState(open);
+  const [shown, setShown] = useState(open);
+  const [menuTarget, setMenuTarget] = useState(open);
   const rootRef = useRef(null);
   const listId = useId();
 
+  if (menuTarget !== open) {
+    setMenuTarget(open);
+    if (open) setMounted(true);
+    else setShown(false);
+  }
+
   useEffect(() => {
-    let id1;
-    let id2;
-    let timer;
     if (open) {
-      setMounted(true);
-      id1 = requestAnimationFrame(() => {
+      let id2;
+      const id1 = requestAnimationFrame(() => {
         id2 = requestAnimationFrame(() => setShown(true));
       });
-    } else {
-      setShown(false);
-      timer = setTimeout(() => setMounted(false), prefersReducedMotion() ? 0 : 220);
+      return () => {
+        cancelAnimationFrame(id1);
+        cancelAnimationFrame(id2);
+      };
     }
-    return () => {
-      cancelAnimationFrame(id1);
-      cancelAnimationFrame(id2);
-      clearTimeout(timer);
-    };
-  }, [open]);
+    if (!mounted) return undefined;
+    const timer = setTimeout(() => setMounted(false), prefersReducedMotion() ? 0 : 220);
+    return () => clearTimeout(timer);
+  }, [open, mounted]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -497,41 +484,6 @@ function FormatCard({ active, onSelect, icon: Icon, title, desc }) {
   );
 }
 
-function trackGlow(e) {
-  const el = e.currentTarget;
-  // Saat sudah aktif/fokus, titik pusat dikunci di titik klik supaya stroke penuh tidak bergeser mengikuti kursor.
-  if (el.matches('.glow-field:focus-within, .is-active')) return;
-  const r = el.getBoundingClientRect();
-  el.style.setProperty('--gx', `${e.clientX - r.left}px`);
-  el.style.setProperty('--gy', `${e.clientY - r.top}px`);
-}
-
-// Klik: simpan titik klik + jarak ke sudut terjauh, supaya glow mengembang sampai menutup SELURUH keliling (full stroke).
-function pressGlow(e) {
-  const el = e.currentTarget;
-  const r = el.getBoundingClientRect();
-  const x = e.clientX - r.left;
-  const y = e.clientY - r.top;
-  el.style.setProperty('--gx', `${x}px`);
-  el.style.setProperty('--gy', `${y}px`);
-  el.style.setProperty('--gd', `${Math.hypot(Math.max(x, r.width - x), Math.max(y, r.height - y))}px`);
-}
-
-function GlowPill({ radius = '0.75rem', className = '', field = false, active = false, press = false, children }) {
-  return (
-    <div
-      className={`glow-pill ${field ? 'glow-field' : ''} ${active ? 'is-active' : ''} ${press ? 'glow-press' : ''} ${className}`}
-      style={{ '--pr': radius }}
-      onMouseMove={trackGlow}
-      onPointerDown={pressGlow}
-    >
-      {children}
-    </div>
-  );
-}
-
-// Skala tipografi kartu (seragam dengan Dashboard):
-//   judul 18px semibold · subjudul 14px muted
 function CardHeader({ title, hint, right }) {
   return (
     <div className="mb-4 flex flex-wrap items-start justify-between gap-x-3 gap-y-2 sm:mb-5">
@@ -552,23 +504,12 @@ const SHIFT_OPTIONS = [
   { value: 'pagi', label: 'Pagi' },
   { value: 'siang', label: 'Siang' }
 ];
-const SHIFT_TABS = [{ value: 'semua', label: 'Semua' }, ...SHIFT_OPTIONS];
-const RANGE_PILLS = ['7-hari', 'bulan-ini', 'semua'];
 const RANGE_LABEL = { '7-hari': '7 hari terakhir', 'bulan-ini': 'Bulan ini', semua: 'Semua tanggal' };
-const STEP_BTN =
-  'grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-xl text-[var(--text-muted)] outline-none transition-colors hover:text-[var(--text-main)] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[color:var(--royal-300)] disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none';
-const PAGE_SIZES = [10, 15, 20]; // jumlah transaksi per halaman daftar
-
 // Tanggal transaksi berformat ISO (YYYY-MM-DD), jadi bisa dibandingkan langsung sebagai teks.
 const toKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const fromKey = (key) => {
   const [y, m, d] = key.split('-').map(Number);
   return new Date(y, m - 1, d);
-};
-const shiftDay = (key, n) => {
-  const d = fromKey(key);
-  d.setDate(d.getDate() + n);
-  return toKey(d);
 };
 const fmtDay = (key) =>
   fromKey(key).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' });
@@ -636,9 +577,6 @@ const COLUMNS = [
 const alignClass = (col) =>
   col.align === 'right' ? 'text-right' : col.align === 'center' ? 'text-center' : '';
 // Kolom rata kiri hanya diberi jarak kanan (seperti tabel Dashboard); kolom rata kanan/tengah diberi jarak dua sisi.
-const padClass = (col) => (col.align ? 'px-3' : 'pr-3');
-
-// â”€â”€ Ekspor CSV â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 const dayOf = (t) => String(t.date || '').slice(0, 10);
 const hasProofOf = (t) => !!(t.proofUrl || t.hasProof || t.paymentProofId);
 
@@ -779,8 +717,9 @@ function ScopeOption({ checked, onSelect, title, meta, children }) {
 }
 
 export function ExportModal({ open, onClose, transactions, viewRows, viewDetail, viewSlug, defaultDay }) {
-  const [mounted, setMounted] = useState(false);
-  const [shown, setShown] = useState(false);
+  const [mounted, setMounted] = useState(open);
+  const [shown, setShown] = useState(open);
+  const [exportTarget, setExportTarget] = useState(open);
   const dialogRef = useRef(null);
   const closeRef = useRef(null);
   const titleId = useId();
@@ -801,9 +740,13 @@ export function ExportModal({ open, onClose, transactions, viewRows, viewDetail,
   const [fileName, setFileName] = useState('');
 
   // Fade + naik halus; tetap ter-mount selama animasi keluar.
+  if (exportTarget !== open) {
+    setExportTarget(open);
+    if (open) setMounted(true);
+    else setShown(false);
+  }
   useEffect(() => {
     if (open) {
-      setMounted(true);
       let id2;
       const id1 = requestAnimationFrame(() => {
         id2 = requestAnimationFrame(() => setShown(true));
@@ -813,24 +756,27 @@ export function ExportModal({ open, onClose, transactions, viewRows, viewDetail,
         cancelAnimationFrame(id2);
       };
     }
-    setShown(false);
+    if (!mounted) return undefined;
     const timer = setTimeout(() => setMounted(false), prefersReducedMotion() ? 0 : 240);
     return () => clearTimeout(timer);
-  }, [open]);
+  }, [open, mounted]);
 
   // Setiap dibuka: mulai dari "sesuai tampilan" (atau "semua" bila tampilan kosong). Pilihan kolom & format diingat.
-  useEffect(() => {
-    if (!open) return;
-    setScope(viewRows.length ? 'tampilan' : 'semua');
-    setFrom(defaultDay);
-    setTo(defaultDay);
-    setXShift('semua');
-    setXType('semua');
-    setXMethod('semua');
-    setXProof('semua');
-    setFileName('');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  const [prevExportOpen, setPrevExportOpen] = useState(null);
+  const resetKey = open ? 'open' : null;
+  if (resetKey !== prevExportOpen) {
+    setPrevExportOpen(resetKey);
+    if (open) {
+      setScope(viewRows.length ? 'tampilan' : 'semua');
+      setFrom(defaultDay);
+      setTo(defaultDay);
+      setXShift('semua');
+      setXType('semua');
+      setXMethod('semua');
+      setXProof('semua');
+      setFileName('');
+    }
+  }
 
   // Escape, fokus terjebak di dialog, scroll halaman dikunci, fokus dikembalikan setelah tutup.
   useEffect(() => {
@@ -1262,10 +1208,6 @@ export default function HistoryPage({
   transactions,
   userRole = 'Pemilik',
   closedSessionFolders = [],
-  onDeleteTransaction,
-  onApproveTransaction,
-  onResetMockData,
-  onNavigateToForm
 }) {
   const [openFolderId, setOpenFolderId] = useState(null);
   const [initialFolderIds] = useState(() => new Set(closedSessionFolders.map((f) => f.id)));
@@ -1283,13 +1225,13 @@ export default function HistoryPage({
         cur.key !== key ? { key, dir: 'asc' } : cur.dir === 'asc' ? { key, dir: 'desc' } : { key: null, dir: 'asc' };
       return { ...prev, [folderId]: { ...next, n: cur.n + 1 } };
     });
-  const [filterType, setFilterType] = useState('semua');
-  const [filterMethod, setFilterMethod] = useState('semua');
-  const [filterShift, setFilterShift] = useState('semua');
+  const [filterType] = useState('semua');
+  const [filterMethod] = useState('semua');
+  const [filterShift] = useState('semua');
   // Tampil per hari. Awalnya hari ini; kalau belum ada transaksi hari ini, buka hari terakhir yang ada datanya.
   const todayKey = toKey(new Date());
-  const [dateMode, setDateMode] = useState('hari'); // hari | 7-hari | bulan-ini | semua
-  const [selectedDay, setSelectedDay] = useState(() => {
+  const [dateMode] = useState('hari'); // hari | 7-hari | bulan-ini | semua
+  const [selectedDay] = useState(() => {
     const today = toKey(new Date());
     const latest = transactions.reduce((max, t) => {
       const d = String(t.date || '').slice(0, 10);
@@ -1297,21 +1239,20 @@ export default function HistoryPage({
     }, '');
     return transactions.some((t) => String(t.date || '').slice(0, 10) === today) ? today : latest || today;
   });
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(PAGE_SIZES[0]);
-  const listTopRef = useRef(null);
   const [exportOpen, setExportOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery] = useState('');
   const [selectedProofModal, setSelectedProofModal] = useState(null);
   const [modalShown, setModalShown] = useState(false);
+  const [proofTarget, setProofTarget] = useState(!!selectedProofModal);
+  if (proofTarget !== !!selectedProofModal) {
+    setProofTarget(!!selectedProofModal);
+    setModalShown(false);
+  }
   const [proofStatus, setProofStatus] = useState('loading'); // loading | ok | error
   const [proofZoom, setProofZoom] = useState(false);
-  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
-  const [onlyDuplicates, setOnlyDuplicates] = useState(false);
-  const [sort, setSort] = useState({ key: null, dir: 'asc' });
-  const [columnFilters, setColumnFilters] = useState({});
-  const [panelOpen, setPanelOpen] = useState(false);
-  const panelId = useId();
+  const [onlyDuplicates] = useState(false);
+  const [sort] = useState({ key: null, dir: 'asc' });
+  const [columnFilters] = useState({});
   const dialogRef = useRef(null);
   const closeRef = useRef(null);
   const closeTimer = useRef(null);
@@ -1322,16 +1263,32 @@ export default function HistoryPage({
   const [settled, setSettled] = useState(prefersReducedMotion);
 
   // Tilt kartu kaca baru aktif setelah animasi masuk selesai (agar tidak bentrok dengan reveal)
-  const tiltNet = useTiltSurface({ enabled: settled });
-  const tiltTrx = useTiltSurface({ enabled: settled });
-  const tiltNota = useTiltSurface({ enabled: settled });
-  const heroGlow = useMouseGlow({ size: 420, opacity: 0.12 });
+  const {
+    ref: tiltNetRef,
+    onMouseMove: tiltNetMove,
+    onMouseLeave: tiltNetLeave,
+  } = useTiltSurface({ enabled: settled });
+  const {
+    ref: tiltTrxRef,
+    onMouseMove: tiltTrxMove,
+    onMouseLeave: tiltTrxLeave,
+  } = useTiltSurface({ enabled: settled });
+  const {
+    ref: tiltNotaRef,
+    onMouseMove: tiltNotaMove,
+    onMouseLeave: tiltNotaLeave,
+  } = useTiltSurface({ enabled: settled });
+  const {
+    ref: heroGlowRef,
+    onMouseMove: heroGlowMove,
+    onMouseLeave: heroGlowLeave,
+  } = useMouseGlow({ size: 420, opacity: 0.12 });
   // Lingkaran dekoratif hero: parallax mouse + riak tipis saat data/filter berubah.
   const orbs = useOrbParallax();
   const orbPulse = useOrbPulse(`${dateMode}|${selectedDay}|${filterShift}|${filterType}|${filterMethod}|${onlyDuplicates}`);
-  useSmoothResize(tiltNet.ref);
-  useSmoothResize(tiltTrx.ref);
-  useSmoothResize(tiltNota.ref);
+  useSmoothResize(tiltNetRef);
+  useSmoothResize(tiltTrxRef);
+  useSmoothResize(tiltNotaRef);
 
   useEffect(() => {
     if (settled) return undefined;
@@ -1401,20 +1358,6 @@ export default function HistoryPage({
     [userRole]
   );
 
-  // Opsi tiap kolom diambil dari data setelah filter cepat, sebelum filter kolom diterapkan.
-  const columnOptions = useMemo(() => {
-    const options = {};
-    visibleColumns.forEach((col) => {
-      if (col.noFilter || typeof col.text !== 'function') return;
-      options[col.key] = [
-        ...new Set(baseFiltered.map((t) => String(col.text(t) ?? '').trim()).filter(Boolean))
-      ].sort((a, b) => a.localeCompare(b, 'id', { numeric: true, sensitivity: 'base' }));
-    });
-    return options;
-  }, [baseFiltered, visibleColumns]);
-
-  const duplicateCount = useMemo(() => transactions.filter((t) => t.isDuplicate).length, [transactions]);
-
   const [archiveShiftFilter, setArchiveShiftFilter] = useState('all');
   const [archiveOnlyDuplicate, setArchiveOnlyDuplicate] = useState(false);
   const [archiveSort, setArchiveSort] = useState('newest');
@@ -1482,17 +1425,6 @@ export default function HistoryPage({
     });
   }, [baseFiltered, columnFilters, sort, visibleColumns, onlyDuplicates]);
 
-  // Daftar dibagi per halaman (10/15/20 transaksi). Ganti filter, urutan, atau jumlah per halaman ←’ kembali ke halaman 1.
-  useEffect(() => {
-    setPage(1);
-  }, [dateMode, selectedDay, filterShift, filterType, filterMethod, q, columnFilters, sort, pageSize, onlyDuplicates]);
-  const totalPages = Math.max(1, Math.ceil(filteredTransactions.length / pageSize));
-  const currentPage = Math.min(page, totalPages);
-  const shownTransactions = useMemo(
-    () => filteredTransactions.slice((currentPage - 1) * pageSize, currentPage * pageSize),
-    [filteredTransactions, currentPage, pageSize]
-  );
-
   // Ringkasan hero mengikuti hasil filter, jadi angka dan bar ikut bergerak saat filter diubah.
   const stats = useMemo(() => {
     let masuk = 0;
@@ -1524,17 +1456,6 @@ export default function HistoryPage({
     };
   }, [filteredTransactions, transactions.length]);
 
-  const toggleSort = (key) => {
-    const col = COLUMNS.find((c) => c.key === key);
-    if (!col || col.noSort || typeof col.sort !== 'function') return;
-    setSort((prev) =>
-      prev.key === key ? { key, dir: prev.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' }
-    );
-  };
-
-  const clearColumnFilter = (key) =>
-    setColumnFilters((prev) => ({ ...prev, [key]: '' }));
-
   // Modal bukti: buka/tutup dengan fade + scale (tetap ter-mount selama animasi keluar).
   const openProof = (trx) => {
     clearTimeout(closeTimer.current);
@@ -1552,10 +1473,7 @@ export default function HistoryPage({
   useEffect(() => () => clearTimeout(closeTimer.current), []);
 
   useEffect(() => {
-    if (!selectedProofModal) {
-      setModalShown(false);
-      return undefined;
-    }
+    if (!selectedProofModal || modalShown) return undefined;
     let id2;
     const id1 = requestAnimationFrame(() => {
       id2 = requestAnimationFrame(() => setModalShown(true));
@@ -1564,7 +1482,7 @@ export default function HistoryPage({
       cancelAnimationFrame(id1);
       cancelAnimationFrame(id2);
     };
-  }, [selectedProofModal]);
+  }, [selectedProofModal, modalShown]);
 
   // Modal bukti: Escape, fokus terjebak di dialog, dan fokus dikembalikan setelah tutup.
   useEffect(() => {
@@ -1602,40 +1520,7 @@ export default function HistoryPage({
     };
   }, [selectedProofModal, closeProof]);
 
-  const activeChips = Object.entries(columnFilters).filter(([, value]) => value);
-
-  // Tombol "Filter lain": jumlah pengaturan di dalam panel yang sedang aktif
-  const activeFilterCount =
-    activeChips.length +
-    (dateMode !== 'hari' ? 1 : 0) +
-    [filterType, filterMethod].filter((v) => v !== 'semua').length +
-    (sort.key ? 1 : 0);
-  const sortOptions = visibleColumns
-    .filter((col) => !col.noSort && typeof col.sort === 'function')
-    .map((col) => ({ value: col.key, label: col.label }));
-  const filterColumns = visibleColumns.filter((col) => !col.noFilter);
-
-  const filterText = (key) => COLUMNS.find((col) => col.key === key)?.label || key;
-
   const noMotion = prefersReducedMotion();
-
-  const goToPage = (n) => {
-    setPage(Math.min(Math.max(1, n), totalPages));
-    listTopRef.current?.scrollIntoView({ behavior: noMotion ? 'auto' : 'smooth', block: 'start' });
-  };
-
-  // Nomor halaman yang ditampilkan: awal, akhir, dan sekitar halaman aktif (â€¦ untuk bagian yang dilewati)
-  const pageNumbers = (() => {
-    const nums = [...new Set([1, totalPages, currentPage - 1, currentPage, currentPage + 1])]
-      .filter((n) => n >= 1 && n <= totalPages)
-      .sort((a, b) => a - b);
-    const out = [];
-    nums.forEach((n, i) => {
-      if (i && n - nums[i - 1] > 1) out.push(`gap-${n}`);
-      out.push(n);
-    });
-    return out;
-  })();
 
   // Keterangan tampilan saat ini, dipakai pilihan "Sesuai tampilan" di modal ekspor
   const shiftName =
@@ -1645,22 +1530,14 @@ export default function HistoryPage({
   const viewDetail = `${q ? 'Hasil pencarian (semua tanggal)' : dateMode === 'hari' ? fmtDay(selectedDay) : RANGE_LABEL[dateMode]} · ${shiftName}`;
   const viewSlug = q ? 'pencarian' : dateMode === 'hari' ? selectedDay : dateMode;
 
-  const emptyAction = q
-    ? null
-    : dateMode === 'hari' && latestDay && latestDay !== selectedDay
-      ? { label: `Buka tanggal terakhir (${fmtDay(latestDay)})`, run: () => setSelectedDay(latestDay) }
-      : dateMode !== 'semua' && transactions.length > 0
-        ? { label: 'Lihat semua tanggal', run: () => setDateMode('semua') }
-        : null;
-
   return (
     <div className="space-y-3 sm:space-y-5">
       <style>{GLOW_CSS + ARCHIVE_CSS}</style>
       {/* HERO */}
       <section
-        ref={heroGlow.ref}
-        onMouseMove={(e) => { heroGlow.onMouseMove(e); orbs.onMouseMove(e); }}
-        onMouseLeave={(e) => { heroGlow.onMouseLeave(e); orbs.onMouseLeave(e); }}
+        ref={heroGlowRef}
+        onMouseMove={(e) => { heroGlowMove(e); orbs.onMouseMove(e); }}
+        onMouseLeave={(e) => { heroGlowLeave(e); orbs.onMouseLeave(e); }}
         className="relative overflow-hidden rounded-[22px] p-4 text-[var(--text-inverse)] shadow-[var(--shadow-royal-hero)] sm:p-5 lg:p-6"
         style={{ background: 'var(--grad-hero)', ...reveal(0) }}
         aria-label="Riwayat transaksi"
@@ -1692,9 +1569,9 @@ export default function HistoryPage({
             <div className="relative grid grid-cols-2 gap-3 sm:grid-cols-3 lg:w-[34rem] xl:w-[40rem]">
               {/* Ringkasan mengikuti hasil filter, jadi angka dan bar ikut bergerak saat filter diubah */}
               <div
-                ref={tiltNet.ref}
-                onMouseMove={tiltNet.onMouseMove}
-                onMouseLeave={tiltNet.onMouseLeave}
+                ref={tiltNetRef}
+                onMouseMove={tiltNetMove}
+                onMouseLeave={tiltNetLeave}
                 className="group col-span-2 flex min-h-[7.75rem] min-w-0 flex-col rounded-2xl border border-[var(--glass-border)] bg-[var(--glass-subtle)] p-3.5 shadow-[var(--shadow-glass-card)] backdrop-blur-xl sm:col-span-1 sm:min-h-[8.5rem] sm:p-4"
                 style={reveal(2, 12)}
               >
@@ -1724,9 +1601,9 @@ export default function HistoryPage({
               </div>
 
               <div
-                ref={tiltTrx.ref}
-                onMouseMove={tiltTrx.onMouseMove}
-                onMouseLeave={tiltTrx.onMouseLeave}
+                ref={tiltTrxRef}
+                onMouseMove={tiltTrxMove}
+                onMouseLeave={tiltTrxLeave}
                 className="group flex min-h-[7.75rem] min-w-0 flex-col rounded-2xl border border-[var(--glass-border)] bg-[var(--glass-subtle)] p-3 shadow-[var(--shadow-glass-card)] backdrop-blur-xl sm:min-h-[8.5rem] sm:p-4"
                 style={reveal(3, 12)}
               >
@@ -1756,9 +1633,9 @@ export default function HistoryPage({
               </div>
 
               <div
-                ref={tiltNota.ref}
-                onMouseMove={tiltNota.onMouseMove}
-                onMouseLeave={tiltNota.onMouseLeave}
+                ref={tiltNotaRef}
+                onMouseMove={tiltNotaMove}
+                onMouseLeave={tiltNotaLeave}
                 className="group flex min-h-[7.75rem] min-w-0 flex-col rounded-2xl border border-[var(--glass-border)] bg-[var(--glass-subtle)] p-3 shadow-[var(--shadow-glass-card)] backdrop-blur-xl sm:min-h-[8.5rem] sm:p-4"
                 style={reveal(4, 12)}
               >

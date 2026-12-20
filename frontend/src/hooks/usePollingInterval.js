@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 
 /** Port React dari composable Vue `usePollingInterval`.
  *  Callback selalu diambil dari ref terbaru, jadi tidak perlu mengulang interval
@@ -13,7 +13,6 @@ export function usePollingInterval(callback, options = {}) {
 
   const callbackRef = useRef(callback);
   const timerRef = useRef(null);
-  const [isActive, setIsActive] = useState(enabled);
 
   useEffect(() => {
     callbackRef.current = callback;
@@ -30,12 +29,10 @@ export function usePollingInterval(callback, options = {}) {
       clearInterval(timerRef.current);
       timerRef.current = null;
     }
-    setIsActive(false);
   }, []);
 
   const startPolling = useCallback(() => {
     stopPolling();
-    setIsActive(true);
     timerRef.current = setInterval(runPolling, interval);
   }, [interval, runPolling, stopPolling]);
 
@@ -49,5 +46,5 @@ export function usePollingInterval(callback, options = {}) {
     return stopPolling;
   }, [enabled, immediate, startPolling, runPolling, stopPolling]);
 
-  return { isActive: enabled && isActive, runPolling, startPolling, stopPolling };
+  return { isActive: enabled, runPolling, startPolling, stopPolling };
 }

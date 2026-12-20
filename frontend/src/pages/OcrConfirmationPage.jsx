@@ -16,7 +16,6 @@ import {
   Pencil,
   Plus,
   QrCode,
-  RotateCcw,
   ScanText,
   ShieldAlert,
   ShieldCheck,
@@ -28,19 +27,17 @@ import PairPhonePanel from '../components/PairPhonePanel';
 import { formatRupiah } from '../data/mockData';
 import { useTiltSurface } from '../hooks/useTiltSurface';
 import { useMouseGlow } from '../hooks/useMouseGlow';
-import OrbField, { OrbStyle, useOrbParallax, useOrbPulse } from '../components/ui/HeroOrbs';
+import OrbField, { OrbStyle } from '../components/ui/HeroOrbs';
+import { useOrbParallax, useOrbPulse } from '../hooks/useOrbEffects';
 import { useSmoothResize } from '../hooks/useSmoothResize';
 import { extractBackendErrorMessage, extractTransactionProofRequest, USE_MOCK } from '../services/api';
 import {
   field,
-  hint,
-  ico,
   iconBtn,
   label,
-  Notice,
-  shiftHours,
-  todayISO
+  Notice
 } from '../lib/ui';
+import { ico, todayISO } from '../lib/uiData';
 
 // ── Animasi masuk halaman (sama dengan DashboardPage) ────────────────────────
 const EASE_OUT = 'cubic-bezier(0.22, 1, 0.36, 1)';
@@ -50,8 +47,6 @@ const ENTER_MS = 700;
 const SETTLE_MS = BASE_DELAY + 7 * STAGGER + ENTER_MS + 300; // setelah ini style animasi dilepas
 const prefersReducedMotion = () =>
   typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-
-const PAGE_BG = 'var(--surface-app)';
 
 // Notice yang muncul/ganti (error, sukses, duplikat) masuk dengan fade + naik halus
 const OCR_CSS = `
@@ -126,11 +121,6 @@ const DEFAULT_CATEGORY_OPTIONS = [
 
 const PROOF_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
-const SHIFT_OPTIONS = [
-  { value: 'pagi', label: 'Pagi', hint: shiftHours.pagi },
-  { value: 'siang', label: 'Siang', hint: shiftHours.siang }
-];
-
 // Skala tipografi kartu sama dengan Dashboard
 function CardHeader({ title, hint: sub, right }) {
   return (
@@ -140,110 +130,6 @@ function CardHeader({ title, hint: sub, right }) {
         {sub && <p className="mt-1 text-xs leading-snug text-[var(--text-muted)] sm:text-sm">{sub}</p>}
       </div>
       {right}
-    </div>
-  );
-}
-
-// Switch geser dengan indikator memantul (diadaptasi dari ShiftSwitch Dashboard)
-function SegmentedSwitch({ value, onChange, options, ariaLabel, fullWidth = false, mobileFull = false, disabled = false, minH = 'min-h-12 sm:min-h-14' }) {
-  const wrapRef = useRef(null);
-  const btnRefs = useRef({});
-  const [ind, setInd] = useState(null);
-  const [ready, setReady] = useState(false);
-
-  const measure = useCallback(() => {
-    const el = btnRefs.current[value];
-    if (!el) return;
-    const x = el.offsetLeft;
-    const w = el.offsetWidth;
-    setInd((prev) => {
-      // Overshoot dibatasi ~4px agar bounce tidak keluar frame (padding frame = 6px)
-      let y1 = prev?.y1 ?? 1.35;
-      if (prev && prev.x !== x) {
-        const idx = options.findIndex((o) => o.value === value);
-        const edge = idx === 0 || idx === options.length - 1;
-        const allowed = edge ? Math.min(0.04, 4 / Math.abs(x - prev.x)) : 0.04;
-        y1 = Math.min(1.35, 1.2 + (allowed - 0.005) / 0.22);
-      }
-      return prev && prev.x === x && prev.w === w && prev.y1 === y1 ? prev : { x, w, y1 };
-    });
-  }, [value, options]);
-
-  useLayoutEffect(() => {
-    measure();
-    const r = requestAnimationFrame(() => setReady(true)); // render pertama tanpa animasi
-    return () => cancelAnimationFrame(r);
-  }, [measure]);
-
-  useEffect(() => {
-    if (typeof ResizeObserver === 'undefined' || !wrapRef.current) return undefined;
-    const ro = new ResizeObserver(measure);
-    ro.observe(wrapRef.current);
-    return () => ro.disconnect();
-  }, [measure]);
-
-  const curve = `cubic-bezier(0.34, ${(ind?.y1 ?? 1.35).toFixed(3)}, 0.64, 1)`;
-
-  return (
-    <div
-      ref={wrapRef}
-      role="group"
-      aria-label={ariaLabel}
-      style={{ background: PAGE_BG }}
-      className={`relative items-stretch gap-1 rounded-2xl p-1.5 shadow-[var(--shadow-inset-hero)] ${minH} ${fullWidth ? 'flex w-full' : mobileFull ? 'flex w-full sm:inline-flex sm:w-auto' : 'inline-flex'
-        }`}
-    >
-      <span
-        aria-hidden="true"
-        className="absolute bottom-1.5 left-0 top-1.5 rounded-xl bg-[var(--royal-600)] shadow-[var(--shadow-indicator)]"
-        style={{
-          width: ind?.w ?? 0,
-          transform: `translateX(${ind?.x ?? 0}px)`,
-          opacity: ind ? 1 : 0,
-          transition:
-            ready && !prefersReducedMotion() ? `transform 420ms ${curve}, width 420ms ${curve}` : 'none'
-        }}
-      />
-      {options.map((o) => {
-        const active = value === o.value;
-        const Icon = o.icon;
-        return (
-          <button
-            key={o.value}
-            ref={(el) => {
-              btnRefs.current[o.value] = el;
-            }}
-            type="button"
-            aria-pressed={active}
-            disabled={disabled}
-            onClick={() => onChange(o.value)}
-            className={`group relative z-10 flex flex-col items-center justify-center rounded-xl min-w-0 px-2 py-1.5 leading-tight outline-none transition-[color,background-color,transform] duration-200 focus-visible:ring-2 focus-visible:ring-[color:var(--royal-300)] active:scale-95 disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none sm:px-5 ${fullWidth ? 'flex-1' : mobileFull ? 'flex-1 sm:flex-none' : ''
-              } ${active ? 'text-[var(--text-inverse)]' : 'text-[var(--text-main)]'}`}
-          >
-            <span
-              className={`flex items-center gap-1.5 whitespace-nowrap font-semibold sm:text-sm ${o.hint ? 'text-xs' : 'text-[13px]'}`}
-            >
-              {Icon && <Icon className={`h-4 w-4 shrink-0 ${ICON_HOVER}`} aria-hidden="true" />}
-              {o.shortLabel ? (
-                <>
-                  <span className="sm:hidden">{o.shortLabel}</span>
-                  <span className="hidden sm:inline">{o.label}</span>
-                </>
-              ) : (
-                o.label
-              )}
-            </span>
-            {o.hint && (
-              <span
-                className={`whitespace-nowrap text-[10px] tabular-nums transition-colors sm:text-[11px] duration-200 ${active ? 'text-[color:var(--glass-text-soft)]' : 'text-[var(--text-muted-alt)]'
-                  }`}
-              >
-                {o.hint}
-              </span>
-            )}
-          </button>
-        );
-      })}
     </div>
   );
 }

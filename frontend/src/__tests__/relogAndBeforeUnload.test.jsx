@@ -6,9 +6,10 @@ vi.mock('../services/api', () => ({
   loginRequest: vi.fn(),
   mapRoleToUi: (role) => (role === 'owner' ? 'Pemilik' : 'Karyawan'),
   setStoredToken: vi.fn(),
+  startSessionRequest: vi.fn(() => Promise.resolve()),
 }));
 
-import { loginRequest, setStoredToken } from '../services/api';
+import { loginRequest, setStoredToken, startSessionRequest } from '../services/api';
 
 describe('RelogPage', () => {
   const lastUser = {
@@ -26,7 +27,7 @@ describe('RelogPage', () => {
   it('menampilkan username terakhir login, alasan halaman relog muncul, dan input password', () => {
     render(
       <RelogPage
-        lastUser={lastUser}
+        relogUser={lastUser}
         onRelogSuccess={vi.fn()}
         onSwitchAccount={vi.fn()}
       />
@@ -34,7 +35,8 @@ describe('RelogPage', () => {
 
     expect(screen.getByText(/Relog Akun/i)).toBeInTheDocument();
     expect(screen.getByText(/browser tertutup tiba-tiba, mati listrik/i)).toBeInTheDocument();
-    expect(screen.getByText(/kasir_pagi/)).toBeInTheDocument();
+    expect(screen.getByText(/Budi Santoso/)).toBeInTheDocument();
+    expect(screen.getByText(/@kasir_pagi/)).toBeInTheDocument();
     expect(screen.getByLabelText('Password')).toBeInTheDocument();
   });
 
@@ -49,7 +51,7 @@ describe('RelogPage', () => {
 
     render(
       <RelogPage
-        lastUser={lastUser}
+        relogUser={lastUser}
         onRelogSuccess={onRelogSuccess}
         onSwitchAccount={vi.fn()}
       />
@@ -61,6 +63,7 @@ describe('RelogPage', () => {
     await waitFor(() => {
       expect(loginRequest).toHaveBeenCalledWith('kasir_pagi', 'rahasia123');
       expect(setStoredToken).toHaveBeenCalledWith('new-token');
+      expect(startSessionRequest).toHaveBeenCalledWith({ shift: 'pagi' });
       expect(onRelogSuccess).toHaveBeenCalledWith({
         id: 1,
         username: 'kasir_pagi',
@@ -75,7 +78,7 @@ describe('RelogPage', () => {
     const onSwitchAccount = vi.fn();
     render(
       <RelogPage
-        lastUser={lastUser}
+        relogUser={lastUser}
         onRelogSuccess={vi.fn()}
         onSwitchAccount={onSwitchAccount}
       />

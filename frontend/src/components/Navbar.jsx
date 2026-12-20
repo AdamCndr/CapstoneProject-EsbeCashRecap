@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import OrbField, { OrbStyle, useOrbParallax, useOrbPulse } from './ui/HeroOrbs';
+import OrbField, { OrbStyle } from './ui/HeroOrbs';
+import { useOrbParallax, useOrbPulse } from '../hooks/useOrbEffects';
 import {
   ChevronLeft,
   History,
   LayoutDashboard,
   Lock,
   LogOut,
-  Paperclip,
   PenLine,
   ScanText,
   UserCog
@@ -342,7 +342,6 @@ export default function Navbar({
   const prevPage = useRef(null);
   const shellRef = useRef(null);
   const sizeRef = useRef(asideSize);
-  sizeRef.current = asideSize;
   const anim = useRef({ k: 0, w: 0, raf: 0 });
 
   const paintShell = () => {
@@ -403,8 +402,8 @@ export default function Navbar({
   }, [bumpOn, bumpW]);
 
   useLayoutEffect(() => {
+    sizeRef.current = asideSize;
     paintShell();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [asideSize]);
 
   useEffect(
@@ -431,24 +430,25 @@ export default function Navbar({
     const top = tipTop(e.currentTarget);
     setTip((p) => ({ key, label, top, show: true, glide: p.show, pulse: p.pulse }));
   };
-  const hideTip = () => {
-    hoverRef.current = false;
-    clearTimeout(hideTimer.current);
-    hideTimer.current = setTimeout(() => setTip((p) => ({ ...p, show: false })), 80);
-  };
   // Sentuhan tidak dianggap hover: tooltip untuk layar sentuh diatur oleh pinTip di bawah.
   const hoverProps = (key, label) => ({
     onPointerEnter: (e) => {
       if (e.pointerType !== 'touch') showTip(key, label)(e);
     },
     onPointerLeave: (e) => {
-      if (e.pointerType !== 'touch') hideTip();
+      if (e.pointerType === 'touch') return;
+      hoverRef.current = false;
+      clearTimeout(hideTimer.current);
+      hideTimer.current = setTimeout(() => setTip((p) => ({ ...p, show: false })), 80);
     },
     onFocus: (e) => {
       if (e.currentTarget.matches(':focus-visible')) showTip(key, label)(e);
     },
     onBlur: () => {
-      if (hoverRef.current) hideTip();
+      if (!hoverRef.current) return;
+      hoverRef.current = false;
+      clearTimeout(hideTimer.current);
+      hideTimer.current = setTimeout(() => setTip((p) => ({ ...p, show: false })), 80);
     }
   });
 

@@ -7,8 +7,6 @@ import {
   Clock,
   Eye,
   Lock,
-  LogOut,
-  Play,
   Sun,
   Sunset,
   Wallet,
@@ -16,22 +14,18 @@ import {
 } from 'lucide-react';
 import { formatRupiah } from '../data/mockData';
 import { reveal as makeReveal, usePageReveal } from '../lib/motion';
-import ShiftSwitch from '../components/ui/ShiftSwitch';
 import TxSearch from '../components/ui/TxSearch';
 import EmptyNote from '../components/ui/EmptyNote';
-import OrbField, { OrbStyle, useOrbParallax, useOrbPulse } from '../components/ui/HeroOrbs';
+import OrbField, { OrbStyle } from '../components/ui/HeroOrbs';
+import { useOrbParallax, useOrbPulse } from '../hooks/useOrbEffects';
 import {
   btnPrimary,
-  btnSecondary,
   card,
-  ico,
-  methodIcon,
-  methodLabel,
   Notice,
-  shiftHours,
   ShiftTag,
-  todayISO,
 } from '../lib/ui';
+import { ico, methodIcon, methodLabel, todayISO } from '../lib/uiData';
+import { filterTransactionsForSession } from '../lib/sessionFilters';
 
 const glassCard =
   'rounded-2xl bg-[var(--glass-subtle)] border border-[var(--glass-border)] backdrop-blur-xl shadow-[var(--shadow-glass-card)] p-3 sm:p-4';
@@ -65,45 +59,6 @@ function LiveClock({ Icon = Clock }) {
 const heroBtn =
   'inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl bg-[var(--surface-app)] px-4 text-sm font-semibold text-[var(--text-main)] shadow-[var(--shadow-inset-hero)] outline-none transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[var(--shadow-inset-hero-hover)] active:translate-y-0 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[color:var(--ring-on-dark)] disabled:opacity-50 disabled:pointer-events-none motion-reduce:transition-none';
 
-function formatStartTime(iso) {
-  if (!iso) return '-';
-  try {
-    return new Date(iso).toLocaleTimeString('id-ID', {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  } catch {
-    return '-';
-  }
-}
-
-export function filterTransactionsForSession(transactions, activeSession, fallbackShift = null) {
-  if (!Array.isArray(transactions) || transactions.length === 0) return [];
-  if (!activeSession) {
-    if (!fallbackShift) return [];
-    const today = todayISO();
-    return transactions.filter(
-      (t) => t.date === today && String(t.shift || '').toLowerCase() === String(fallbackShift).toLowerCase(),
-    );
-  }
-
-  const sessionId = activeSession.id ? String(activeSession.id) : null;
-  const sessionShift = String(activeSession.shift || '').toLowerCase();
-  const sessionDate = activeSession.trx_date || todayISO();
-
-  return transactions.filter((t) => {
-    const trxSessionId = t.sessionId || t.session_id;
-    if (sessionId && trxSessionId) {
-      return String(trxSessionId) === sessionId;
-    }
-
-    const trxShift = String(t.shift || '').toLowerCase();
-    if (sessionShift && trxShift !== sessionShift) return false;
-
-    return String(t.date || '') === todayISO();
-  });
-}
-
 const HERO_ORBS = [
   { className: '-top-24 -right-16 h-64 w-64', fillClass: 'bg-[var(--glass-line)]', depth: 0.7, alpha: 0.9, drift: 'a', dur: 24, phase: 6, delay: 260, pulse: true },
   { className: '-left-28 -bottom-44 h-80 w-80', fillClass: 'bg-[var(--glass-soft)]', depth: 0.5, drift: 'b', dur: 28, phase: 12, delay: 200 },
@@ -126,8 +81,6 @@ export default function CloseSessionPage({
   activeSession,
   transactions = [],
   onCloseSession,
-  onStartNewSession,
-  onLogout,
   onNavigateToForm,
   onNavigateToHistory,
 }) {
@@ -146,14 +99,13 @@ export default function CloseSessionPage({
     : MATERAI_FULL_STOCK;
   const soldMaterai = hasMateraiInput ? Math.max(0, MATERAI_FULL_STOCK - remainingMaterai) : 0;
   const materaiCash = soldMaterai * MATERAI_PRICE;
-  const [nextShift, setNextShift] = useState(() =>
+  const [, setNextShift] = useState(() =>
     (activeSession?.shift || currentUser?.shift) === 'pagi' ? 'siang' : 'pagi',
   );
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState({ type: '', message: '' });
 
   const effectiveShift = activeSession?.shift || currentUser?.shift || 'pagi';
-  const isSessionOpen = Boolean(activeSession && !activeSession.ended_at);
 
   const sessionTransactions = useMemo(() => {
     return filterTransactionsForSession(transactions, activeSession, currentUser?.shift);
@@ -202,28 +154,6 @@ export default function CloseSessionPage({
     };
   }, [sessionTransactions]);
 
-  const handleCloseAndStartNext = async () => {
-    if (submitting) return;
-    setSubmitting(true);
-    setFeedback({ type: '', message: '' });
-    try {
-      await onCloseSession?.();
-      await onStartNewSession?.(nextShift);
-      setConfirmOpen(false);
-      setFeedback({
-        type: 'success',
-        message: `Sesi sebelumnya berhasil ditutup. Shift baru (${nextShift === 'pagi' ? 'Pagi' : 'Siang'}) telah dimulai.`,
-      });
-    } catch (err) {
-      setFeedback({
-        type: 'error',
-        message: err?.message || 'Gagal menutup sesi shift.',
-      });
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
   const handleCloseAndGoHistory = async () => {
     if (submitting) return;
     setSubmitting(true);
@@ -252,26 +182,6 @@ export default function CloseSessionPage({
         type: 'error',
         message: err?.message || 'Gagal menutup sesi shift.',
       });
-      setSubmitting(false);
-    }
-  };
-
-  const handleStartOnly = async () => {
-    if (submitting) return;
-    setSubmitting(true);
-    setFeedback({ type: '', message: '' });
-    try {
-      await onStartNewSession?.(nextShift);
-      setFeedback({
-        type: 'success',
-        message: `Shift ${nextShift === 'pagi' ? 'Pagi' : 'Siang'} berhasil dimulai.`,
-      });
-    } catch (err) {
-      setFeedback({
-        type: 'error',
-        message: err?.message || 'Gagal memulai sesi shift.',
-      });
-    } finally {
       setSubmitting(false);
     }
   };

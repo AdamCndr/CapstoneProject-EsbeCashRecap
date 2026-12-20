@@ -19,8 +19,10 @@ import { useTimedMessage } from '../hooks/useTimedMessage';
 import { useTiltSurface } from '../hooks/useTiltSurface';
 import { useMouseGlow } from '../hooks/useMouseGlow';
 import { usePageReveal } from '../lib/motion';
-import { field, ico, iconBtn, Notice } from '../lib/ui';
-import OrbField, { OrbStyle, useOrbParallax } from '../components/ui/HeroOrbs';
+import { field, iconBtn, Notice } from '../lib/ui';
+import { ico } from '../lib/uiData';
+import OrbField, { OrbStyle } from '../components/ui/HeroOrbs';
+import { useOrbParallax } from '../hooks/useOrbEffects';
 
 const ACCOUNT_ORBS = [
   { className: '-bottom-36 -left-36 h-[24rem] w-[24rem]', fillClass: 'bg-white/10', depth: 0.5, drift: 'a', dur: 30, phase: 4, delay: 0 },
@@ -312,6 +314,15 @@ export default function AccountSettingsPage({ currentUser, onUserUpdated }) {
   const [submitting, setSubmitting] = useState(false);
   const [saved, setSaved] = useState(false);
   const [errors, setErrors] = useState({}); // { name, username, password } → pesan error per kolom
+  const formUserKey = `${currentUser?.id}|${currentUser?.name}|${currentUser?.username}`;
+  const [prevUserKey, setPrevUserKey] = useState(formUserKey);
+  if (formUserKey !== prevUserKey) {
+    setPrevUserKey(formUserKey);
+    setName(currentUser?.name || '');
+    setUsername(currentUser?.username || '');
+    setPassword('');
+    setErrors({});
+  }
   const orbParallax = useOrbParallax();
 
   const {
@@ -322,17 +333,26 @@ export default function AccountSettingsPage({ currentUser, onUserUpdated }) {
   const { reveal } = usePageReveal();
 
   // Efek hero yang sama dengan Dashboard: glow mengikuti mouse + aksen tilt pada kartu kaca.
-  const heroGlow = useMouseGlow({ size: 420, opacity: 0.12 });
-  const tiltName = useTiltSurface({ enabled: true });
-  const tiltRole = useTiltSurface({ enabled: true });
-  const tiltStatus = useTiltSurface({ enabled: true });
-
-  useEffect(() => {
-    setName(currentUser?.name || '');
-    setUsername(currentUser?.username || '');
-    setPassword('');
-    setErrors({});
-  }, [currentUser?.id, currentUser?.name, currentUser?.username]);
+  const {
+    ref: heroGlowRef,
+    onMouseMove: heroGlowMove,
+    onMouseLeave: heroGlowLeave,
+  } = useMouseGlow({ size: 420, opacity: 0.12 });
+  const {
+    ref: tiltNameRef,
+    onMouseMove: tiltNameMove,
+    onMouseLeave: tiltNameLeave,
+  } = useTiltSurface({ enabled: true });
+  const {
+    ref: tiltRoleRef,
+    onMouseMove: tiltRoleMove,
+    onMouseLeave: tiltRoleLeave,
+  } = useTiltSurface({ enabled: true });
+  const {
+    ref: tiltStatusRef,
+    onMouseMove: tiltStatusMove,
+    onMouseLeave: tiltStatusLeave,
+  } = useTiltSurface({ enabled: true });
 
   // Status "Tersimpan" pada tombol hilang sendiri setelah sebentar
   useEffect(() => {
@@ -422,13 +442,13 @@ export default function AccountSettingsPage({ currentUser, onUserUpdated }) {
 
       {/* HERO SECTION */}
       <section
-        ref={heroGlow.ref}
+        ref={heroGlowRef}
         onMouseMove={(e) => {
-          heroGlow.onMouseMove(e);
+          heroGlowMove(e);
           orbParallax.onMouseMove(e);
         }}
         onMouseLeave={(e) => {
-          heroGlow.onMouseLeave(e);
+          heroGlowLeave(e);
           orbParallax.onMouseLeave(e);
         }}
         className="relative overflow-hidden rounded-[22px] p-4 sm:p-5 text-[var(--text-inverse)] shadow-[var(--shadow-royal-hero)] lg:p-6"
@@ -472,9 +492,9 @@ export default function AccountSettingsPage({ currentUser, onUserUpdated }) {
           <div className="relative grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3">
             {/* Pemilik akun */}
             <div
-              ref={tiltName.ref}
-              onMouseMove={tiltName.onMouseMove}
-              onMouseLeave={tiltName.onMouseLeave}
+              ref={tiltNameRef}
+              onMouseMove={tiltNameMove}
+              onMouseLeave={tiltNameLeave}
               className={`group ${glassCard} col-span-2 flex flex-col sm:col-span-1`}
             >
               <p className="flex items-center gap-2 text-xs text-[color:var(--glass-text-soft)]">
@@ -491,9 +511,9 @@ export default function AccountSettingsPage({ currentUser, onUserUpdated }) {
 
             {/* Peran */}
             <div
-              ref={tiltRole.ref}
-              onMouseMove={tiltRole.onMouseMove}
-              onMouseLeave={tiltRole.onMouseLeave}
+              ref={tiltRoleRef}
+              onMouseMove={tiltRoleMove}
+              onMouseLeave={tiltRoleLeave}
               className={`group ${glassCard} flex flex-col`}
             >
               <p className="flex items-center gap-2 text-xs text-[color:var(--glass-text-soft)]">
@@ -506,9 +526,9 @@ export default function AccountSettingsPage({ currentUser, onUserUpdated }) {
 
             {/* Status */}
             <div
-              ref={tiltStatus.ref}
-              onMouseMove={tiltStatus.onMouseMove}
-              onMouseLeave={tiltStatus.onMouseLeave}
+              ref={tiltStatusRef}
+              onMouseMove={tiltStatusMove}
+              onMouseLeave={tiltStatusLeave}
               className={`group ${glassCard} flex flex-col`}
             >
               <p className="flex items-center gap-2 text-xs text-[color:var(--glass-text-soft)]">

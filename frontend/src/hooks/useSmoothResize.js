@@ -39,7 +39,6 @@ export function useSmoothResize(targetRef, options = {}) {
       if (reducedMotion() || typeof el.animate !== 'function') return;
 
       animRef.current?.cancel();
-      const overflow = el.style.overflow;
       el.style.overflow = 'hidden';
       lockRef.current = true;
 

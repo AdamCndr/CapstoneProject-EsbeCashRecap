@@ -1,10 +1,11 @@
 import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ArrowLeft, ChevronDown, Clock, Eye, EyeOff, Lock, ShieldCheck, User, WifiOff } from 'lucide-react';
-import { Notice, shiftHours } from '../lib/ui';
-import ShiftSwitch from '../components/ui/ShiftSwitch';
+import { Notice } from '../lib/ui';
+import { shiftHours } from '../lib/uiData';
 import { loginRequest, mapRoleToUi, setStoredToken, startSessionRequest } from '../services/api';
 import GridSpinner from '../components/GridSpinner';
-import OrbField, { OrbStyle, useOrbParallax, useOrbPulse } from '../components/ui/HeroOrbs';
+import OrbField, { OrbStyle } from '../components/ui/HeroOrbs';
+import { useOrbParallax, useOrbPulse } from '../hooks/useOrbEffects';
 
 // Dekorasi latar panel kiri. Latar login lebih gelap (navy), jadi lingkaran memakai tint biru
 // transparan (bukan token glass putih milik hero). Efek & animasi sama dengan halaman lain.
@@ -370,7 +371,9 @@ export default function LoginPage({ onLoginSuccess, onReveal, onDone }) {
   const [phase, setPhase] = useState('login');
   const [pending, setPending] = useState(null);
   const cb = useRef({ onLoginSuccess, onReveal, onDone });
-  cb.current = { onLoginSuccess, onReveal, onDone };
+  useEffect(() => {
+    cb.current = { onLoginSuccess, onReveal, onDone };
+  }, [onLoginSuccess, onReveal, onDone]);
 
   const startTransition = (user) => {
     if (phase !== 'login') return;

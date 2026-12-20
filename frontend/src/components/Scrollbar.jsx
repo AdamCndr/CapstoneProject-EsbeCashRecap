@@ -36,8 +36,6 @@ export default function Scrollbar({ hideDelay = 1200 }) {
     document.documentElement.setAttribute('data-custom-scrollbar', '');
 
     let current = null; // { el, isRoot }
-    let lastTop = 0;
-    let dir = 1;
     let dragging = false;
     let hideTimer;
     let raf = 0;
@@ -107,7 +105,6 @@ export default function Scrollbar({ hideDelay = 1200 }) {
     const activate = (t) => {
       const snap = !current || current.el !== t.el;
       current = t;
-      if (snap) lastTop = metrics(t).scrollTop;
       if (place(t, snap)) show();
       else hide();
     };

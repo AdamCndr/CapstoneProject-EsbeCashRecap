@@ -1,7 +1,5 @@
-import { Banknote, QrCode, Landmark, CircleCheck, CircleAlert, TriangleAlert } from 'lucide-react';
-
-// Satu set ikon: lucide, 16px, stroke 1.5
-export const ico = { size: 16, strokeWidth: 1.5, 'aria-hidden': true };
+import { CircleCheck, CircleAlert, TriangleAlert } from 'lucide-react';
+import { ico } from './uiData';
 
 // Satu kurva easing, hanya properti murah yang dianimasikan
 export const motion =
@@ -22,24 +20,8 @@ export const btnSecondary = `${btn} border border-[var(--border-default)] bg-[va
 export const btnGhost = `${btn} px-3 text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text-main)]`;
 export const iconBtn = `inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text-main)] ${motion} ${focus}`;
 
-// Label data
-export const methodLabel = { tunai: 'Tunai', nontunai: 'Non-Tunai', qris: 'Non-Tunai', transfer: 'Non-Tunai', 'non-tunai': 'Non-Tunai' };
-export const methodIcon = { tunai: Banknote, nontunai: QrCode, qris: QrCode, transfer: QrCode, 'non-tunai': QrCode };
-export const shiftLabel = { pagi: 'Pagi', siang: 'Siang' };
-export const shiftHours = { pagi: '06:00–14:00', siang: '14:00–22:00' };
-
-// Tanggal & jam lokal (toISOString memakai UTC, di WIB salah hari sebelum 07:00)
-export const todayISO = () => new Date().toLocaleDateString('sv-SE');
-export const nowHHMM = () =>
-    new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-export const formatDateID = (iso) =>
-    iso
-        ? new Date(`${iso}T00:00:00`).toLocaleDateString('id-ID', {
-            day: 'numeric',
-            month: 'short',
-            year: 'numeric'
-        })
-        : 'Semua tanggal';
+// Label shift (dipakai ShiftTag di bawah)
+const shiftLabel = { pagi: 'Pagi', siang: 'Siang' };
 
 export function ShiftTag({ shift }) {
     return (

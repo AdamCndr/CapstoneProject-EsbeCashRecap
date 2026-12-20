@@ -18,19 +18,15 @@ export default function AnimatedModal({
   children,
 }) {
   const [rendered, setRendered] = useState(open);
-  const [leaving, setLeaving] = useState(false);
+
+  // Mount immediately on open; derive the leaving flag to avoid setState in an effect.
+  if (open && !rendered) setRendered(true);
+  const leaving = !open && rendered;
 
   useEffect(() => {
-    if (open) {
-      setRendered(true);
-      setLeaving(false);
-      return undefined;
-    }
-    if (!rendered) return undefined;
-    setLeaving(true);
+    if (open || !rendered) return undefined;
     const timer = setTimeout(() => {
       setRendered(false);
-      setLeaving(false);
     }, EXIT_MS);
     return () => clearTimeout(timer);
   }, [open, rendered]);

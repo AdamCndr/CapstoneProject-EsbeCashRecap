@@ -13,7 +13,6 @@ import {
   Pencil,
   Shield,
   ShieldAlert,
-  ShieldCheck,
   Trash2,
   User,
   UserPlus,
@@ -23,7 +22,8 @@ import {
 import { userService, ABSOLUTE_OWNER } from '../services/userService';
 import { useTiltSurface } from '../hooks/useTiltSurface';
 import { useMouseGlow } from '../hooks/useMouseGlow';
-import OrbField, { OrbStyle, useOrbParallax, useOrbPulse } from '../components/ui/HeroOrbs';
+import OrbField, { OrbStyle } from '../components/ui/HeroOrbs';
+import { useOrbParallax, useOrbPulse } from '../hooks/useOrbEffects';
 import { useSmoothResize } from '../hooks/useSmoothResize';
 import EmptyNote from '../components/ui/EmptyNote';
 import TxSearch from '../components/ui/TxSearch';
@@ -33,12 +33,12 @@ import {
   card,
   field,
   hint,
-  ico,
   iconBtn,
   label,
   motion,
   Notice
 } from '../lib/ui';
+import { ico } from '../lib/uiData';
 
 // ── Animasi masuk halaman (sama dengan Dashboard: EASE_OUT + stagger) ─────────
 const EASE_OUT = 'cubic-bezier(0.22, 1, 0.36, 1)';
@@ -232,22 +232,43 @@ export default function UserManagementPage({ currentUser }) {
   const titleId = useId();
   const closeTimer = useRef(null);
   const [modalShown, setModalShown] = useState(false);
+  const [modalTarget, setModalTarget] = useState(isAddModalOpen);
+  if (modalTarget !== isAddModalOpen) {
+    setModalTarget(isAddModalOpen);
+    setModalShown(false);
+  }
 
   // Animasi masuk: dua frame agar keadaan tersembunyi sempat ter-paint sebelum transisi
   const [ready, setReady] = useState(prefersReducedMotion);
   const [settled, setSettled] = useState(prefersReducedMotion);
 
   // Tilt kartu kaca baru aktif setelah animasi masuk selesai (agar tidak bentrok dengan reveal)
-  const tiltTotal = useTiltSurface({ enabled: settled });
-  const tiltOwner = useTiltSurface({ enabled: settled });
-  const tiltStaff = useTiltSurface({ enabled: settled });
-  const heroGlow = useMouseGlow({ size: 420, opacity: 0.12 });
+  const {
+    ref: tiltTotalRef,
+    onMouseMove: tiltTotalMove,
+    onMouseLeave: tiltTotalLeave,
+  } = useTiltSurface({ enabled: settled });
+  const {
+    ref: tiltOwnerRef,
+    onMouseMove: tiltOwnerMove,
+    onMouseLeave: tiltOwnerLeave,
+  } = useTiltSurface({ enabled: settled });
+  const {
+    ref: tiltStaffRef,
+    onMouseMove: tiltStaffMove,
+    onMouseLeave: tiltStaffLeave,
+  } = useTiltSurface({ enabled: settled });
+  const {
+    ref: heroGlowRef,
+    onMouseMove: heroGlowMove,
+    onMouseLeave: heroGlowLeave,
+  } = useMouseGlow({ size: 420, opacity: 0.12 });
   // Lingkaran dekoratif hero: parallax mouse + riak tipis saat data/filter berubah.
   const orbs = useOrbParallax();
   const orbPulse = useOrbPulse(`${roleFilter}|${users.length}`);
-  useSmoothResize(tiltTotal.ref);
-  useSmoothResize(tiltOwner.ref);
-  useSmoothResize(tiltStaff.ref);
+  useSmoothResize(tiltTotalRef);
+  useSmoothResize(tiltOwnerRef);
+  useSmoothResize(tiltStaffRef);
 
   useEffect(() => {
     if (settled) return undefined;
@@ -315,10 +336,7 @@ export default function UserManagementPage({ currentUser }) {
   }, []);
   useEffect(() => () => clearTimeout(closeTimer.current), []);
   useEffect(() => {
-    if (!isAddModalOpen) {
-      setModalShown(false);
-      return undefined;
-    }
+    if (!isAddModalOpen || modalShown) return undefined;
     let id2;
     const id1 = requestAnimationFrame(() => {
       id2 = requestAnimationFrame(() => setModalShown(true));
@@ -327,7 +345,7 @@ export default function UserManagementPage({ currentUser }) {
       cancelAnimationFrame(id1);
       cancelAnimationFrame(id2);
     };
-  }, [isAddModalOpen]);
+  }, [isAddModalOpen, modalShown]);
 
   const showNotify = useCallback((type, message) => {
     setNotification({ type, message });
@@ -546,9 +564,9 @@ export default function UserManagementPage({ currentUser }) {
 
       {/* HERO */}
       <section
-        ref={heroGlow.ref}
-        onMouseMove={(e) => { heroGlow.onMouseMove(e); orbs.onMouseMove(e); }}
-        onMouseLeave={(e) => { heroGlow.onMouseLeave(e); orbs.onMouseLeave(e); }}
+        ref={heroGlowRef}
+        onMouseMove={(e) => { heroGlowMove(e); orbs.onMouseMove(e); }}
+        onMouseLeave={(e) => { heroGlowLeave(e); orbs.onMouseLeave(e); }}
         className="relative overflow-hidden rounded-[22px] p-4 text-[var(--text-inverse)] shadow-[var(--shadow-royal-hero)] sm:p-5 lg:p-6"
         style={{ background: 'var(--grad-hero)', ...reveal(0) }}
         aria-label="Manajemen akun dan akses"
@@ -577,9 +595,9 @@ export default function UserManagementPage({ currentUser }) {
             <OrbField layerRef={orbs.register} orbs={HERO_CARD_ORBS} pulse={orbPulse} />
             <div className="relative grid grid-cols-2 gap-3 sm:grid-cols-3">
               <div
-                ref={tiltTotal.ref}
-                onMouseMove={tiltTotal.onMouseMove}
-                onMouseLeave={tiltTotal.onMouseLeave}
+                ref={tiltTotalRef}
+                onMouseMove={tiltTotalMove}
+                onMouseLeave={tiltTotalLeave}
                 className="group col-span-2 flex min-w-0 flex-col rounded-2xl border border-[var(--glass-border)] bg-[var(--glass-subtle)] p-3.5 shadow-[var(--shadow-glass-card)] backdrop-blur-xl sm:col-span-1 sm:p-4"
                 style={reveal(2, 12)}
               >
@@ -606,9 +624,9 @@ export default function UserManagementPage({ currentUser }) {
               </div>
 
               <div
-                ref={tiltOwner.ref}
-                onMouseMove={tiltOwner.onMouseMove}
-                onMouseLeave={tiltOwner.onMouseLeave}
+                ref={tiltOwnerRef}
+                onMouseMove={tiltOwnerMove}
+                onMouseLeave={tiltOwnerLeave}
                 className="group flex min-w-0 flex-col rounded-2xl border border-[var(--glass-border)] bg-[var(--glass-subtle)] p-3 shadow-[var(--shadow-glass-card)] backdrop-blur-xl sm:p-4"
                 style={reveal(3, 12)}
               >
@@ -635,9 +653,9 @@ export default function UserManagementPage({ currentUser }) {
               </div>
 
               <div
-                ref={tiltStaff.ref}
-                onMouseMove={tiltStaff.onMouseMove}
-                onMouseLeave={tiltStaff.onMouseLeave}
+                ref={tiltStaffRef}
+                onMouseMove={tiltStaffMove}
+                onMouseLeave={tiltStaffLeave}
                 className="group flex min-w-0 flex-col rounded-2xl border border-[var(--glass-border)] bg-[var(--glass-subtle)] p-3 shadow-[var(--shadow-glass-card)] backdrop-blur-xl sm:p-4"
                 style={reveal(4, 12)}
               >

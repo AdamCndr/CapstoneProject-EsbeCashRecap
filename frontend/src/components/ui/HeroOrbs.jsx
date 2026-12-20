@@ -1,5 +1,3 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-
 // ── Dekorasi bulat hero (dipakai bersama oleh semua halaman) ──────────────────
 // Tiap lingkaran = tiga lapis transform terpisah supaya tidak saling menimpa:
 //   .orb        → masuk (scale + fade, sekali)
@@ -73,86 +71,6 @@ export const ORB_CSS = `
   .orb-ring{display:none}
 }
 `;
-
-const reducedMotion = () =>
-    typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-
-// Parallax halus. Posisi mouse di-lerp lewat rAF lalu ditulis sebagai --mx/--my (-1..1)
-// HANYA ke layer lingkaran (bukan seluruh <section>), supaya style recalc tidak merembet
-// ke kartu. Layer yang keluar viewport di-pause. Pakai: register → ref layer;
-// onMouseMove/onMouseLeave → digabung ke handler <section>.
-export function useOrbParallax() {
-    const layers = useRef(new Set());
-    const io = useRef(null);
-    const st = useRef({ tx: 0, ty: 0, cx: 0, cy: 0, raf: 0, reduced: reducedMotion() });
-
-    const tick = useCallback(function step() {
-        const s = st.current;
-        s.cx += (s.tx - s.cx) * 0.07;
-        s.cy += (s.ty - s.cy) * 0.07;
-        const mx = s.cx.toFixed(3);
-        const my = s.cy.toFixed(3);
-        layers.current.forEach((el) => {
-            if (!el.isConnected) { layers.current.delete(el); return; }
-            el.style.setProperty('--mx', mx);
-            el.style.setProperty('--my', my);
-        });
-        const moving = Math.abs(s.tx - s.cx) > 0.001 || Math.abs(s.ty - s.cy) > 0.001;
-        s.raf = moving ? requestAnimationFrame(step) : 0;
-    }, []);
-
-    const register = useCallback((el) => {
-        if (!el) return;
-        layers.current.add(el);
-        if (typeof IntersectionObserver === 'undefined') return;
-        if (!io.current) {
-            io.current = new IntersectionObserver((entries) => {
-                entries.forEach((en) => en.target.setAttribute('data-paused', en.isIntersecting ? 'false' : 'true'));
-            });
-        }
-        io.current.observe(el);
-    }, []);
-
-    const onMouseMove = useCallback((e) => {
-        const s = st.current;
-        if (s.reduced) return;
-        const r = e.currentTarget.getBoundingClientRect();
-        if (!r.width || !r.height) return;
-        s.tx = ((e.clientX - r.left) / r.width - 0.5) * 2;
-        s.ty = ((e.clientY - r.top) / r.height - 0.5) * 2;
-        if (!s.raf) s.raf = requestAnimationFrame(tick);
-    }, [tick]);
-
-    const onMouseLeave = useCallback(() => {
-        const s = st.current;
-        s.tx = 0;
-        s.ty = 0;
-        if (!s.raf) s.raf = requestAnimationFrame(tick);
-    }, [tick]);
-
-    useEffect(() => () => {
-        cancelAnimationFrame(st.current.raf);
-        st.current.raf = 0;
-        io.current?.disconnect();
-        io.current = null;
-    }, []);
-
-    return { register, onMouseMove, onMouseLeave };
-}
-
-// Penghitung riak: naik 1 setiap `key` (string) berubah. Nilai pertama diabaikan,
-// jadi riak hanya muncul sebagai respons terhadap aksi pengguna.
-export function useOrbPulse(key) {
-    const [n, setN] = useState(0);
-    const prev = useRef(key);
-    useEffect(() => {
-        if (prev.current === key) return undefined;
-        prev.current = key;
-        if (!reducedMotion()) setN((c) => c + 1);
-        return undefined;
-    }, [key]);
-    return n;
-}
 
 export function OrbStyle() {
     return <style>{ORB_CSS}</style>;

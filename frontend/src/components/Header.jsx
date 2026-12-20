@@ -273,20 +273,19 @@ function Wing({ side, open, width, maxWidth = null, onMeasure, interactive = fal
 
   // Tahap shadow: 0 = mati (sayap tertutup), 1 = tipis (selama sayap bergerak), 2 = default
   // (setelah sayap diam). Mati lagi saat sayap masuk kembali.
-  const [shadowStage, setShadowStage] = useState(0);
+  const [shadowStage, setShadowStage] = useState(() =>
+    !open ? 0 : prefersReducedMotion() ? 2 : 1,
+  );
+  const [shadowOpen, setShadowOpen] = useState(open);
+  if (shadowOpen !== open) {
+    setShadowOpen(open);
+    setShadowStage(!open ? 0 : prefersReducedMotion() ? 2 : 1);
+  }
   useEffect(() => {
-    if (!open) {
-      setShadowStage(0);
-      return undefined;
-    }
-    if (prefersReducedMotion()) {
-      setShadowStage(2);
-      return undefined;
-    }
-    setShadowStage(1);
+    if (!open || prefersReducedMotion() || shadowStage !== 1) return undefined;
     const t = setTimeout(() => setShadowStage(2), WING_DELAY_IN + WING_IN);
     return () => clearTimeout(t);
-  }, [open]);
+  }, [open, shadowStage]);
   const props = interactive
     ? { type: 'button', onClick, 'aria-label': label, disabled: !open }
     : {};
@@ -343,12 +342,16 @@ function Wing({ side, open, width, maxWidth = null, onMeasure, interactive = fal
 
 /** Chip aksi di ujung sayap: glow tipis mengikuti mouse, tanpa mengubah bentuk sayap. */
 function GlowChip({ children }) {
-  const glow = useMouseGlow({ size: 48, opacity: 0.18 });
+  const {
+    ref: glowRef,
+    onMouseMove: glowMove,
+    onMouseLeave: glowLeave,
+  } = useMouseGlow({ size: 48, opacity: 0.18 });
   return (
     <span
-      ref={glow.ref}
-      onMouseMove={glow.onMouseMove}
-      onMouseLeave={glow.onMouseLeave}
+      ref={glowRef}
+      onMouseMove={glowMove}
+      onMouseLeave={glowLeave}
       className="mouse-glow grid h-8 w-8 place-items-center rounded-full bg-[var(--wing-chip)] text-[color:var(--wing-fg)] transition-[transform,background-color,color] duration-300 group-hover:scale-110 group-active:scale-95"
     >
       {children}
@@ -593,9 +596,12 @@ export default function Header({
 
   const [expanded, setExpanded] = useState(false);
   const [styleState, setStyleState] = useState(() => readStoredStyle(styleStorageKey) ?? defaultHeaderStyle);
-  useEffect(() => {
+  const styleKey = `${styleStorageKey}|${defaultHeaderStyle}`;
+  const [prevStyleKey, setPrevStyleKey] = useState(styleKey);
+  if (styleKey !== prevStyleKey) {
+    setPrevStyleKey(styleKey);
     setStyleState(readStoredStyle(styleStorageKey) ?? defaultHeaderStyle);
-  }, [styleStorageKey, defaultHeaderStyle]);
+  }
   // Gaya tujuan (pilihan pengguna) vs gaya yang sedang digambar. Saat berganti, gaya lama
   // keluar dulu dengan animasinya sendiri, baru gaya baru masuk — tanpa potongan kasar.
   // Sayap notch hanya dipakai di >= xl. Di bawah itu header selalu 'box' supaya info kas
@@ -628,12 +634,24 @@ export default function Header({
   const [styleFolderOpen, setStyleFolderOpen] = useState(false);
   const [rendered, setRendered] = useState(variant);
   const [swapping, setSwapping] = useState(false);
+  const [targetVariant, setTargetVariant] = useState(variant);
+  if (variant !== targetVariant) {
+    setTargetVariant(variant);
+    if (variant === rendered) setSwapping(false);
+    else if (prefersReducedMotion()) setRendered(variant);
+    else setSwapping(true);
+  }
   const refocusRef = useRef(false);
   const isNotch = rendered === 'notch';
   const [showMenu, setShowMenu] = useState(false);
   const [mounted, setMounted] = useState(false);
   // Dropdown tetap terpasang selama animasi tutup berjalan
   const [menuVisible, setMenuVisible] = useState(false);
+  const [menuTarget, setMenuTarget] = useState(showMenu);
+  if (menuTarget !== showMenu) {
+    setMenuTarget(showMenu);
+    if (showMenu) setMenuVisible(true);
+  }
   // Lebar alami tiap sayap; kedua sayap memakai yang terbesar
   const [wingNat, setWingNat] = useState({ left: 0, right: 0 });
   const reportWing = useCallback(
@@ -690,15 +708,7 @@ export default function Header({
   const open = visible && mounted && !swapping;
 
   useEffect(() => {
-    if (variant === rendered) {
-      setSwapping(false);
-      return undefined;
-    }
-    if (prefersReducedMotion()) {
-      setRendered(variant);
-      return undefined;
-    }
-    setSwapping(true);
+    if (variant === rendered || prefersReducedMotion() || !swapping) return undefined;
     // Tunggu animasi keluar gaya lama selesai
     const exitMs = rendered !== 'notch' ? BOX_OUT : NOTCH_OUT + NOTCH_DELAY_OUT;
     const t = setTimeout(() => {
@@ -706,7 +716,7 @@ export default function Header({
       setSwapping(false);
     }, exitMs + 30);
     return () => clearTimeout(t);
-  }, [variant, rendered]);
+  }, [variant, rendered, swapping]);
 
   // Setelah gaya baru masuk, kembalikan fokus keyboard ke tombol akun
   useEffect(() => {
@@ -719,11 +729,13 @@ export default function Header({
   // Sayap baru keluar setelah notch aktif; saat pindah dari mode kotak ke notch,
   // sayap mulai dari posisi terselip lalu keluar lagi (animasi yang sama seperti saat masuk).
   const [wingsOn, setWingsOn] = useState(isNotch);
+  const [wingsTarget, setWingsTarget] = useState(isNotch);
+  if (wingsTarget !== isNotch) {
+    setWingsTarget(isNotch);
+    setWingsOn(false);
+  }
   useEffect(() => {
-    if (!isNotch) {
-      setWingsOn(false);
-      return undefined;
-    }
+    if (!isNotch || wingsOn) return undefined;
     let id2;
     const id1 = requestAnimationFrame(() => {
       id2 = requestAnimationFrame(() => setWingsOn(true));
@@ -732,16 +744,14 @@ export default function Header({
       cancelAnimationFrame(id1);
       cancelAnimationFrame(id2);
     };
-  }, [isNotch]);
+  }, [isNotch, wingsOn]);
   // Saat search dibuka notch melebar. Kalau sayap jadi tidak muat, sayap diselipkan sementara
   // (bukan dipersempit), supaya tombol Ekspor tidak pernah tampil mengecil/terpotong.
   const wingsFit = wingMax == null || wingMax >= wingW;
   const wingsOpen = open && wingsOn && !(expanded && !wingsFit);
 
   // Tutup dropdown & search saat header disembunyikan
-  useEffect(() => {
-    if (!open) setShowMenu(false);
-  }, [open]);
+  if (!open && showMenu) setShowMenu(false);
 
   // Tutup dropdown saat klik di luar atau tekan Escape
   useEffect(() => {
@@ -765,13 +775,10 @@ export default function Header({
 
   // Dropdown: tetap terpasang sampai animasi tutup selesai, lalu dilepas
   useEffect(() => {
-    if (showMenu) {
-      setMenuVisible(true);
-      return undefined;
-    }
+    if (showMenu || !menuVisible) return undefined;
     const t = setTimeout(() => setMenuVisible(false), MENU_OUT);
     return () => clearTimeout(t);
-  }, [showMenu]);
+  }, [showMenu, menuVisible]);
 
   // Dropdown: fokus ke item pertama saat dibuka
   useEffect(() => {

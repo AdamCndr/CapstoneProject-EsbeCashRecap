@@ -15,7 +15,8 @@ import {
   disconnectPairedDevice,
   getPairingStatus,
 } from '../services/pairingApi';
-import { btnPrimary, btnSecondary, card, ico, Notice } from '../lib/ui';
+import { btnPrimary, btnSecondary, card, Notice } from '../lib/ui';
+import { ico } from '../lib/uiData';
 
 const AUTO_REFRESH_THRESHOLD_SEC = 1;
 const MIN_REFRESH_GAP_MS = 3000;
@@ -159,7 +160,7 @@ export default function PairPhonePanel({ isShiftActive = false, onStatusChange }
 
     prevDeviceRef.current = nextDevice;
     setDevice(nextDevice);
-  }, [isShiftActive, fetchNewQrCode]);
+  }, [isShiftActive, fetchNewQrCode, onStatusChange]);
 
   usePolling(pollPairingStatus, STATUS_POLL_INTERVAL_MS, {
     enabled: isShiftActive,

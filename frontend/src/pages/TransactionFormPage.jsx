@@ -20,19 +20,19 @@ import {
 import { useTimedMessage } from '../hooks/useTimedMessage';
 import { useTiltSurface } from '../hooks/useTiltSurface';
 import { useMouseGlow } from '../hooks/useMouseGlow';
-import OrbField, { OrbStyle, useOrbParallax, useOrbPulse } from '../components/ui/HeroOrbs';
+import OrbField, { OrbStyle } from '../components/ui/HeroOrbs';
+import { useOrbParallax, useOrbPulse } from '../hooks/useOrbEffects';
 import { useSmoothResize } from '../hooks/useSmoothResize';
 import { usePageReveal } from '../lib/motion';
 import DateField from '../components/ui/DateField';
 import {
   field,
-  ico,
   iconBtn,
   label,
-  methodIcon,
   motion,
   Notice
 } from '../lib/ui';
+import { ico, methodIcon } from '../lib/uiData';
 
 const rp = (n) => 'Rp ' + Math.abs(n || 0).toLocaleString('id-ID');
 
@@ -69,12 +69,6 @@ const TYPE_OPTIONS = [
   { value: 'pemasukan', label: 'Pemasukan', hint: 'Uang masuk' },
   { value: 'pengeluaran', label: 'Pengeluaran', hint: 'Uang keluar' }
 ];
-
-// Jam shift sama dengan kontrol shift di Dashboard
-const SHIFT_META = {
-  pagi: { label: 'Pagi', range: '06:00–14:00', Icon: Sun },
-  siang: { label: 'Siang', range: '14:00–22:00', Icon: Sunset }
-};
 
 const QUICK_AMOUNTS = [5000, 10000, 20000, 50000, 100000];
 
@@ -1005,8 +999,6 @@ export default function TransactionFormPage({
   };
 
   const isExpense = form.type === 'pengeluaran';
-  const shiftMeta = SHIFT_META[form.shift] || SHIFT_META.pagi;
-  const ShiftIcon = shiftMeta.Icon;
   const TypeIcon = isExpense ? ArrowUpRight : ArrowDownLeft;
 
   // Kelengkapan kolom wajib (keterangan + nominal) — progress bar seperti metrik Dashboard

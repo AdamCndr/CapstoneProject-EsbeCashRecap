@@ -7,8 +7,6 @@ import {
   ArrowUp,
   ArrowUpDown,
   ArrowUpRight,
-  TrendingDown,
-  TrendingUp,
   CalendarDays,
   Check,
   Clock,
@@ -21,7 +19,6 @@ import {
   Search,
   X,
   Banknote,
-  Landmark,
   Moon,
   Paperclip,
   QrCode,
@@ -31,7 +28,8 @@ import {
 } from 'lucide-react';
 import { useTiltSurface } from '../hooks/useTiltSurface';
 import { useMouseGlow } from '../hooks/useMouseGlow';
-import OrbField, { OrbStyle, useOrbParallax, useOrbPulse } from '../components/ui/HeroOrbs';
+import OrbField, { OrbStyle } from '../components/ui/HeroOrbs';
+import { useOrbParallax, useOrbPulse } from '../hooks/useOrbEffects';
 import { useSmoothResize } from '../hooks/useSmoothResize';
 import AnimatedModal from '../components/ui/AnimatedModal';
 
@@ -131,21 +129,26 @@ function CardHeader({ title, hint, right }) {
 // Tetap ter-mount saat animasi keluar, jadi buka/tutup mulus (tanpa lompat).
 function FloatingPanel({ open, anchorRef, onClose, children, className = '', matchWidth = false, panelId, role, ariaLabel }) {
   const panelRef = useRef(null);
-  const [mounted, setMounted] = useState(false);
-  const [shown, setShown] = useState(false);
+  const [mounted, setMounted] = useState(open);
+  const [shown, setShown] = useState(open);
   const [pos, setPos] = useState(null);
+  const [panelTarget, setPanelTarget] = useState(open);
+  if (panelTarget !== open) {
+    setPanelTarget(open);
+    if (open) setMounted(true);
+    else setShown(false);
+  }
 
   useEffect(() => {
     if (open) {
-      setMounted(true);
       let r2;
       const r1 = requestAnimationFrame(() => { r2 = requestAnimationFrame(() => setShown(true)); });
       return () => { cancelAnimationFrame(r1); cancelAnimationFrame(r2); };
     }
-    setShown(false);
+    if (!mounted) return undefined;
     const t = setTimeout(() => { setMounted(false); setPos(null); }, 200);
     return () => clearTimeout(t);
-  }, [open]);
+  }, [open, mounted]);
 
   const place = useCallback(() => {
     const a = anchorRef.current;
@@ -872,7 +875,6 @@ function DonutChart({ rows, total, ready, delay = 0, label = 'Total', size = 144
   const visible = rows.filter((x) => x.val > 0);
   const gap = visible.length > 1 ? 3 : 0;
   const activeRow = activeKey ? visible.find((x) => x.key === activeKey) : null;
-  let acc = 0;
   return (
     <div className="relative mx-auto aspect-square w-[8.5rem] sm:w-36">
       <svg viewBox={`0 0 ${size} ${size}`} className="w-full h-full -rotate-90 overflow-visible" role="img" aria-label={`${label}: ${rp(total)}`}>
@@ -880,8 +882,7 @@ function DonutChart({ rows, total, ready, delay = 0, label = 'Total', size = 144
         {visible.map((x, i) => {
           const len = (x.val / total) * C;
           const seg = Math.max(len - gap, 0.5);
-          const offset = -acc;
-          acc += len;
+          const offset = -visible.slice(0, i).reduce((sum, item) => sum + (item.val / total) * C, 0);
           const isActive = activeKey === x.key;
           return (
             <circle
@@ -1071,18 +1072,17 @@ export default function DashboardPage({
   const isOwner = currentUser?.role === 'Pemilik';
   const lockedShift = !isOwner ? (activeSession?.shift || currentUser?.shift || null) : null;
   const [selectedShift, setSelectedShift] = useState(() => lockedShift || 'semua'); // 'semua' | 'pagi' | 'siang'
-
-  useEffect(() => {
+  const [prevLockedShift, setPrevLockedShift] = useState(lockedShift);
+  if (lockedShift !== prevLockedShift) {
+    setPrevLockedShift(lockedShift);
     if (lockedShift) setSelectedShift(lockedShift);
-  }, [lockedShift]);
+  }
   const [localSearch, setLocalSearch] = useState('');
   const [columnFilters, setColumnFilters] = useState({}); // filter per kolom tabel rincian
   const tableRef = useRef(null);
-  const flashTimer = useRef(null);
-  const [flashId, setFlashId] = useState(null); // baris tabel yang disorot sebentar
+  const [flashId] = useState(null); // baris tabel yang disorot sebentar
   const [hoverMethod, setHoverMethod] = useState(null);
   const [hoverKat, setHoverKat] = useState(null);
-  const [hoverBar, setHoverBar] = useState(null);
   const [sort, setSort] = useState({ key: null, dir: 'asc' }); // sorting tabel rincian
   const [hoverIdx, setHoverIdx] = useState(null); // titik aktif di grafik arus kas
   const [tableOpen, setTableOpen] = useState(false); // ekspansi tabel data arus kas
@@ -1096,20 +1096,36 @@ export default function DashboardPage({
 
   // Aksen hover tipis pada kartu metrik hero. Dimulai setelah animasi masuk selesai
   // agar transform reveal tidak bertabrakan dengan transform tilt.
-  const tiltNet = useTiltSurface({ enabled: settled });
-  const tiltTrx = useTiltSurface({ enabled: settled });
-  const tiltNota = useTiltSurface({ enabled: settled });
+  const {
+    ref: tiltNetRef,
+    onMouseMove: tiltNetMove,
+    onMouseLeave: tiltNetLeave,
+  } = useTiltSurface({ enabled: settled });
+  const {
+    ref: tiltTrxRef,
+    onMouseMove: tiltTrxMove,
+    onMouseLeave: tiltTrxLeave,
+  } = useTiltSurface({ enabled: settled });
+  const {
+    ref: tiltNotaRef,
+    onMouseMove: tiltNotaMove,
+    onMouseLeave: tiltNotaLeave,
+  } = useTiltSurface({ enabled: settled });
 
   // Glow latar hero: jauh lebih lebar daripada glow kartu.
-  const heroGlow = useMouseGlow({ size: 420, opacity: 0.12 });
+  const {
+    ref: heroGlowRef,
+    onMouseMove: heroGlowMove,
+    onMouseLeave: heroGlowLeave,
+  } = useMouseGlow({ size: 420, opacity: 0.12 });
 
   // Lingkaran dekoratif hero: parallax mouse + riak tipis saat tanggal/shift berubah.
   const orbs = useOrbParallax();
   const orbPulse = useOrbPulse(`${selectedDate}|${selectedShift}`);
 
   // Dua kartu bawah ikut berubah tinggi saat isinya berubah (mis. jumlah nota).
-  useSmoothResize(tiltTrx.ref);
-  useSmoothResize(tiltNota.ref);
+  useSmoothResize(tiltTrxRef);
+  useSmoothResize(tiltNotaRef);
 
   useEffect(() => {
     if (settled) return undefined;
@@ -1203,7 +1219,10 @@ export default function DashboardPage({
   }, [tableData]);
 
   // Buang pilihan dropdown yang sudah tidak ada lagi setelah tanggal/pencarian berubah
-  useEffect(() => {
+  const columnOptionsKey = JSON.stringify(columnOptions);
+  const [prevColumnOptionsKey, setPrevColumnOptionsKey] = useState(columnOptionsKey);
+  if (columnOptionsKey !== prevColumnOptionsKey) {
+    setPrevColumnOptionsKey(columnOptionsKey);
     setColumnFilters((prev) => {
       const next = {};
       let changed = false;
@@ -1213,7 +1232,7 @@ export default function DashboardPage({
       });
       return changed ? next : prev;
     });
-  }, [columnOptions]);
+  }
 
   // Transaksi setelah filter dropdown per kolom dan sorting (tanpa mengubah data asli)
   const detailData = useMemo(() => {
@@ -1267,15 +1286,6 @@ export default function DashboardPage({
 
   const katFilterValue = (name) =>
     name === 'Lainnya' && !(columnOptions.kategori || []).some((o) => o.toLowerCase() === 'lainnya') ? 'Pengeluaran' : name;
-
-  const reviewNota = (id) => {
-    setLocalSearch('');
-    setColumnFilters({ bukti: 'Tanpa nota' });
-    setFlashId(id);
-    clearTimeout(flashTimer.current);
-    flashTimer.current = setTimeout(() => setFlashId(null), 2400);
-    goToTable();
-  };
 
   const activeChips = Object.entries(columnFilters).filter(([, v]) => v);
 
@@ -1334,46 +1344,6 @@ export default function DashboardPage({
   const pctKeluar = totalMasuk > 0 ? Math.min(100, Math.round((totalKeluar / totalMasuk) * 100)) : 0;
   const pctMasukCount = filtered.length > 0 ? Math.round((masuk.length / filtered.length) * 100) : 0;
 
-  // Pembanding kas bersih vs hari sebelumnya (shift filter ikut berlaku)
-  const prevBersih = useMemo(() => {
-    if (!selectedDate) return null;
-    const d = new Date(selectedDate + 'T00:00:00');
-    d.setDate(d.getDate() - 1);
-    const ds = d.toLocaleDateString('en-CA');
-    if (useBackendSummary && Array.isArray(dashboardSummary?.ringkasan_7_hari)) {
-      const prevDay = dashboardSummary.ringkasan_7_hari.find((r) => r.date === ds);
-      if (prevDay && Number(prevDay.transaction_count) > 0) {
-        return Number(prevDay.total || 0);
-      }
-      if (prevDay) return null;
-    }
-    const list = transactions.filter(
-      (t) => t.date === ds && (selectedShift === 'semua' || t.shift === selectedShift)
-    );
-    if (list.length === 0) return null;
-    return list.reduce(
-      (s, t) => s + (t.type === 'pemasukan' ? 1 : t.type === 'pengeluaran' ? -1 : 0) * Number(t.amount || 0),
-      0
-    );
-  }, [transactions, selectedDate, selectedShift, useBackendSummary, dashboardSummary]);
-  const delta = prevBersih === null ? null : totalBersih - prevBersih;
-  const deltaPct = delta === null || !prevBersih ? null : Math.round((Math.abs(delta) / Math.abs(prevBersih)) * 100);
-
-  // Rekap Shift (Pagi & Siang)
-  const useBackendShift = Boolean(activeSession && dashboardSummary && selectedDate && dashboardSummary.date === selectedDate);
-  const shiftPagiMasuk = useBackendShift
-    ? Number(dashboardSummary.per_shift?.pagi?.pemasukan ?? 0)
-    : onDate.filter((t) => t.shift === 'pagi' && t.type === 'pemasukan').reduce((s, x) => s + Number(x.amount || 0), 0);
-  const shiftPagiKeluar = useBackendShift
-    ? Number(dashboardSummary.per_shift?.pagi?.pengeluaran ?? 0)
-    : onDate.filter((t) => t.shift === 'pagi' && t.type === 'pengeluaran').reduce((s, x) => s + Number(x.amount || 0), 0);
-  const shiftSiangMasuk = useBackendShift
-    ? Number(dashboardSummary.per_shift?.siang?.pemasukan ?? 0)
-    : onDate.filter((t) => t.shift === 'siang' && t.type === 'pemasukan').reduce((s, x) => s + Number(x.amount || 0), 0);
-  const shiftSiangKeluar = useBackendShift
-    ? Number(dashboardSummary.per_shift?.siang?.pengeluaran ?? 0)
-    : onDate.filter((t) => t.shift === 'siang' && t.type === 'pengeluaran').reduce((s, x) => s + Number(x.amount || 0), 0);
-
   // Pemasukan per metode
   const methodRows = [
     { key: 'tunai', label: 'Tunai', icon: Banknote, val: tunaiVal, color: 'var(--amber-500)' },
@@ -1395,18 +1365,6 @@ export default function DashboardPage({
     if (rest > 0) top.push({ name: 'Kategori lainnya', val: rest });
     return top.map((x) => ({ ...x, pct: totalKeluar > 0 ? Math.round((x.val / totalKeluar) * 100) : 0 }));
   }, [keluar, totalKeluar]);
-
-  // Perbandingan shift
-  const shiftRows = [
-    { key: 'pagi', label: 'Pagi', range: '06:00–14:00', masuk: shiftPagiMasuk, keluar: shiftPagiKeluar, color: SHIFT_COLORS.pagi },
-    { key: 'siang', label: 'Siang', range: '14:00–22:00', masuk: shiftSiangMasuk, keluar: shiftSiangKeluar, color: SHIFT_COLORS.siang }
-  ];
-  const maxShiftVal = Math.max(shiftPagiMasuk, shiftPagiKeluar, shiftSiangMasuk, shiftSiangKeluar, 1);
-
-  // Transaksi tanpa nota, nominal terbesar dulu
-  const tanpaNota = filtered
-    .filter((t) => !(t.proofUrl || t.hasProof || t.paymentProofId))
-    .sort((a, b) => Number(b.amount || 0) - Number(a.amount || 0));
 
   // Cumulative Line Chart Data
   const lineChartData = useMemo(() => {
@@ -1506,9 +1464,9 @@ export default function DashboardPage({
     <div className="space-y-3 sm:space-y-5">
       {/* HERO SECTION */}
       <section
-        ref={heroGlow.ref}
-        onMouseMove={(e) => { heroGlow.onMouseMove(e); orbs.onMouseMove(e); }}
-        onMouseLeave={(e) => { heroGlow.onMouseLeave(e); orbs.onMouseLeave(e); }}
+        ref={heroGlowRef}
+        onMouseMove={(e) => { heroGlowMove(e); orbs.onMouseMove(e); }}
+        onMouseLeave={(e) => { heroGlowLeave(e); orbs.onMouseLeave(e); }}
         className="relative overflow-hidden rounded-[22px] p-4 sm:p-5 lg:p-6 text-[var(--text-inverse)] shadow-[var(--shadow-royal-hero)]"
         style={{ background: 'var(--grad-hero)', ...reveal(0) }}
         aria-label="Sapaan dan ringkasan hari ini"
@@ -1557,9 +1515,9 @@ export default function DashboardPage({
             {/* Metrik: kas bersih dominan, sisanya pendukung */}
             <div className="relative grid grid-cols-2 gap-3 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]">
               <div
-                ref={tiltNet.ref}
-                onMouseMove={tiltNet.onMouseMove}
-                onMouseLeave={tiltNet.onMouseLeave}
+                ref={tiltNetRef}
+                onMouseMove={tiltNetMove}
+                onMouseLeave={tiltNetLeave}
                 className="col-span-2 lg:col-span-1 flex flex-col min-h-[7.75rem] rounded-2xl bg-[var(--glass-subtle)] border border-[var(--glass-border)] backdrop-blur-xl shadow-[var(--shadow-glass-card)] p-3.5 sm:min-h-[8.5rem] sm:p-4"
                 style={reveal(2, 12)}
               >
@@ -1602,9 +1560,9 @@ export default function DashboardPage({
               </div>
 
               <div
-                ref={tiltTrx.ref}
-                onMouseMove={tiltTrx.onMouseMove}
-                onMouseLeave={tiltTrx.onMouseLeave}
+                ref={tiltTrxRef}
+                onMouseMove={tiltTrxMove}
+                onMouseLeave={tiltTrxLeave}
                 className="min-h-[7.75rem] rounded-2xl bg-[var(--glass-subtle)] border border-[var(--glass-border)] backdrop-blur-xl shadow-[var(--shadow-glass-card)] p-3 sm:min-h-[8.5rem] sm:p-4 flex flex-col"
                 style={reveal(3, 12)}
               >
@@ -1631,9 +1589,9 @@ export default function DashboardPage({
               </div>
 
               <div
-                ref={tiltNota.ref}
-                onMouseMove={tiltNota.onMouseMove}
-                onMouseLeave={tiltNota.onMouseLeave}
+                ref={tiltNotaRef}
+                onMouseMove={tiltNotaMove}
+                onMouseLeave={tiltNotaLeave}
                 className="min-h-[7.75rem] rounded-2xl bg-[var(--glass-subtle)] border border-[var(--glass-border)] backdrop-blur-xl shadow-[var(--shadow-glass-card)] p-3 sm:min-h-[8.5rem] sm:p-4 flex flex-col"
                 style={reveal(4, 12)}
               >
