@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ArrowLeft, Clock, Eye, EyeOff, Lock, ShieldCheck, User, WifiOff } from 'lucide-react';
 import { Notice, shiftHours } from '../lib/ui';
-import { loginRequest, setStoredToken, startSessionRequest } from '../services/api';
+import { loginRequest, mapRoleToUi, setStoredToken, startSessionRequest } from '../services/api';
 import GridSpinner from '../components/GridSpinner';
 import OrbField, { OrbStyle, useOrbParallax, useOrbPulse } from '../components/ui/HeroOrbs';
 
@@ -427,8 +427,8 @@ export default function LoginPage({ onLoginSuccess, onReveal, onDone }) {
       const { accessToken, user } = res.data;
       setStoredToken(accessToken);
 
-      const userRole = user.role === 'owner' ? 'Pemilik' : 'Karyawan';
-      const displayName = user.full_name || user.fullName || user.name || user.username;
+      const userRole = mapRoleToUi(user.role);
+      const displayName = user.full_name || user.fullname || user.fullName || user.name || user.username;
       const userData = { id: user.id, username: user.username, name: displayName, role: userRole };
 
       if (userRole === 'Pemilik') {

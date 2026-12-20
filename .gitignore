@@ -9,6 +9,7 @@ Thumbs.db
 !.env.example
 .worktrees/
 .superpowers/
+frontend/dist/
 
 # AI OCR - Environment, Kredensial & Data Sensitif
 ai_ocr/.env

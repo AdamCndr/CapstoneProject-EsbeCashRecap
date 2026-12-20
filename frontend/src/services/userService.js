@@ -1,4 +1,4 @@
-import api, { USE_MOCK, setStoredToken } from './api';
+import api, { USE_MOCK, isOwnerRole, mapRoleToUi, setStoredToken } from './api';
 
 const STORAGE_USERS_KEY = 'esbe_registered_accounts';
 
@@ -24,16 +24,8 @@ export const INITIAL_USERS = [
   }
 ];
 
-function mapRoleToUi(role) {
-  const normalized = String(role || '').toLowerCase();
-  if (normalized === 'owner' || normalized === 'pemilik' || normalized === 'admin') {
-    return 'Pemilik';
-  }
-  return 'Karyawan';
-}
-
 function mapRoleToApi(role) {
-  return role === 'Pemilik' || role === 'owner' ? 'owner' : 'employee';
+  return isOwnerRole(role) ? 'owner' : 'employee';
 }
 
 function mapBackendUserToUi(u) {

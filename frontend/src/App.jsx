@@ -29,6 +29,7 @@ import {
   mapBackendTransactionToUi,
   extractBackendErrorMessage,
   getMeRequest,
+  mapRoleToUi,
   getStoredToken,
   setStoredToken,
   getAllTransactionsRequest,
@@ -462,9 +463,9 @@ function MainApp() {
     getMeRequest()
       .then((res) => {
         if (cancelled || !res?.data?.user) return;
-        const { id, username, role, full_name, fullName, name } = res.data.user;
-        const mappedRole = role === 'owner' ? 'Pemilik' : 'Karyawan';
-        const displayName = full_name || fullName || name;
+        const { id, username, role, full_name, fullname, fullName, name } = res.data.user;
+        const mappedRole = mapRoleToUi(role);
+        const displayName = full_name || fullname || fullName || name;
         setCurrentUser((prev) => (prev ? { ...prev, id, username, role: mappedRole, ...(displayName ? { name: displayName } : {}) } : prev));
       })
       .catch((err) => {

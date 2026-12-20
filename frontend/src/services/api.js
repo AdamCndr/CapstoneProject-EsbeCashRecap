@@ -43,28 +43,64 @@ export function setStoredToken(token) {
   }
 }
 
+const OWNER_ROLE_NAMES = new Set(['owner', 'pemilik', 'admin']);
+
+export function isOwnerRole(role) {
+  return OWNER_ROLE_NAMES.has(String(role || '').trim().toLowerCase());
+}
+
+export function mapRoleToUi(role) {
+  return isOwnerRole(role) ? 'Pemilik' : 'Karyawan';
+}
+
+function getMockAccountsList() {
+  try {
+    const raw = localStorage.getItem('esbe_registered_accounts');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed;
+      }
+    }
+  } catch {
+    /* abaikan jika storage tidak tersedia */
+  }
+  return [
+    { id: 'usr-owner-root', username: 'owner', name: 'Umar Syafie', role: 'Pemilik', isAbsolute: true },
+    { id: 'usr-002', username: 'employee', name: 'Karyawan Kasir', role: 'Karyawan', isAbsolute: false },
+  ];
+}
+
+function getAccountDisplayName(account) {
+  return String(account?.full_name || account?.fullname || account?.fullName || account?.name || '').trim();
+}
+
+function findMockAccount(identifier) {
+  const clean = String(identifier || '').trim().toLowerCase();
+  if (!clean) return null;
+  const users = getMockAccountsList();
+
+  const byUsername = users.find((u) => String(u?.username || '').trim().toLowerCase() === clean);
+  if (byUsername) return byUsername;
+
+  const exactByName = users.filter((u) => getAccountDisplayName(u).toLowerCase() === clean);
+  if (exactByName.length === 1) return exactByName[0];
+
+  const partialByName = users.filter((u) => getAccountDisplayName(u).toLowerCase().includes(clean));
+  if (partialByName.length === 1) return partialByName[0];
+
+  return null;
+}
+
 export async function loginRequest(username, password) {
   if (USE_MOCK) {
     await delay(400);
     const cleanUsername = (username || '').trim();
-    let matchedUser = null;
-    try {
-      const raw = localStorage.getItem('esbe_registered_accounts');
-      if (raw) {
-        const users = JSON.parse(raw);
-        if (Array.isArray(users)) {
-          matchedUser = users.find(
-            (u) => (u.username || '').trim().toLowerCase() === cleanUsername.toLowerCase()
-          );
-        }
-      }
-    } catch {
-      /* abaikan jika storage tidak tersedia */
-    }
+    const matchedUser = findMockAccount(cleanUsername);
 
     const isOwner = matchedUser
-      ? matchedUser.role === 'Pemilik' || matchedUser.role === 'owner'
-      : /^(owner|pemilik)$/i.test(cleanUsername);
+      ? isOwnerRole(matchedUser.role)
+      : /^(owner|pemilik|admin)$/i.test(cleanUsername);
 
     return {
       data: {
@@ -72,7 +108,7 @@ export async function loginRequest(username, password) {
         user: {
           id: matchedUser?.id || (isOwner ? 'mock-owner-1' : 'mock-staff-1'),
           username: matchedUser?.username || cleanUsername || (isOwner ? 'owner' : 'kasir'),
-          full_name: matchedUser?.name || matchedUser?.fullname || null,
+          full_name: matchedUser ? getAccountDisplayName(matchedUser) || null : null,
           role: isOwner ? 'owner' : 'staff',
         },
       },
@@ -84,8 +120,31 @@ export async function loginRequest(username, password) {
 
 export async function getMeRequest() {
   if (USE_MOCK) {
-    const saved = localStorage.getItem('esbe_current_user');
-    return { user: saved ? JSON.parse(saved) : null };
+    try {
+      const raw = localStorage.getItem('esbe_current_user');
+      const saved = raw ? JSON.parse(raw) : null;
+      if (!saved) return { data: { user: null } };
+      const matched =
+        getMockAccountsList().find(
+          (u) =>
+            (saved.id && u.id === saved.id) ||
+            (saved.username && String(u.username || '').toLowerCase() === String(saved.username).toLowerCase())
+        ) || findMockAccount(saved.username || saved.name);
+      const resolvedName = getAccountDisplayName(matched) || getAccountDisplayName(saved) || null;
+      const resolvedRole = matched ? (isOwnerRole(matched.role) ? 'owner' : 'staff') : saved.role;
+      return {
+        data: {
+          user: {
+            id: matched?.id ?? saved.id,
+            username: matched?.username ?? saved.username,
+            full_name: resolvedName,
+            role: resolvedRole,
+          },
+        },
+      };
+    } catch {
+      return { data: { user: null } };
+    }
   }
   const { data } = await api.get('/auth/me');
   return data;

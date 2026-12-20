@@ -1175,24 +1175,6 @@ export default function TransactionFormPage({
           <CardHeader
             title="Formulir transaksi"
             hint="Pastikan nominal dan metode pembayaran sesuai bukti transaksi fisik atau digital."
-            right={
-              <div className="hidden sm:flex sm:items-center sm:gap-2">
-                {editingId && (
-                  <button
-                    type="button"
-                    onClick={handleCancelEdit}
-                    className={`h-10 cursor-pointer rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] px-3 text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--surface-muted)] ${focusRing}`}
-                  >
-                    Batal edit
-                  </button>
-                )}
-                <SparkleSaveButton
-                  saved={saved}
-                  saving={saving}
-                  label={editingId ? 'Simpan perubahan' : 'Simpan transaksi'}
-                />
-              </div>
-            }
           />
 
           <form id="transaction-form" onSubmit={handleSubmit} noValidate className="space-y-4 sm:space-y-5">
@@ -1400,8 +1382,8 @@ export default function TransactionFormPage({
                 />
               </Field>
             </div>
-            {/* Mobile: tombol simpan di akhir form (yang di header kartu disembunyikan) */}
-            <div className="flex gap-2 sm:hidden">
+            {/* Tombol simpan di akhir form */}
+            <div className="flex gap-2 pt-1">
               {editingId && (
                 <button
                   type="button"

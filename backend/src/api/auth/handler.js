@@ -1,3 +1,5 @@
+import { hasAllowedRole } from '../../core/authorize.js';
+
 /**
  * Handler endpoint autentikasi (login, profil token saat ini, dan pengecekan akses owner).
  * Versi Express — menggantikan Hapi handler.
@@ -25,7 +27,7 @@ class AuthHandler {
     try {
       const { username, password } = this._validator.validateLoginPayload(req.body);
       const user = await this._service.verifyUserCredential(username, password);
-      if (String(user.role || '').toLowerCase() !== 'owner') {
+      if (!hasAllowedRole(user.role, ['owner', 'pemilik'])) {
         await this._service.ensureActiveShiftSession?.(user.id);
       }
       const accessToken = this._tokenManager.generateAccessToken(user);
