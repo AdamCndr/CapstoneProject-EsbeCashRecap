@@ -1,7 +1,6 @@
 import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { ArrowLeft, Eye, EyeOff, Lock, ShieldCheck, User, WifiOff } from 'lucide-react';
-import { Notice } from '../lib/ui';
-import ShiftSwitch from '../components/ui/ShiftSwitch';
+import { ArrowLeft, Clock, Eye, EyeOff, Lock, ShieldCheck, User, WifiOff } from 'lucide-react';
+import { Notice, shiftHours } from '../lib/ui';
 import { loginRequest, setStoredToken, startSessionRequest } from '../services/api';
 import GridSpinner from '../components/GridSpinner';
 import OrbField, { OrbStyle, useOrbParallax, useOrbPulse } from '../components/ui/HeroOrbs';
@@ -19,6 +18,17 @@ const PAUSE_MS = 250; // jeda kosong sebelum greeting
 const HOLD_MS = 1900; // lama greeting tampil
 const FADE_MS = 700; // cross-fade ke aplikasi (sinkron dengan CSS)
 const AFTERNOON_HOUR = 14; // batas default shift pagi/siang
+
+function getCurrentShiftWib() {
+  const wibHour = Number(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Asia/Jakarta',
+      hour: '2-digit',
+      hourCycle: 'h23',
+    }).format(new Date()),
+  );
+  return wibHour >= AFTERNOON_HOUR ? 'siang' : 'pagi';
+}
 const EASE = 'ease-[cubic-bezier(0.22,1,0.36,1)]';
 
 const HERO_TITLE = 'Kelola kas toko Anda lebih cepat dan rapi.'.split(' ');
@@ -277,9 +287,7 @@ export default function LoginPage({ onLoginSuccess, onReveal, onDone }) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [detectedUser, setDetectedUser] = useState(null);
 
-  const [selectedShift, setSelectedShift] = useState(() =>
-    new Date().getHours() >= AFTERNOON_HOUR ? 'siang' : 'pagi'
-  );
+  const [activeShift, setActiveShift] = useState(() => getCurrentShiftWib());
   const scrollRef = useRef(null);
   const [activeSection, setActiveSection] = useState(0);
 
@@ -308,7 +316,7 @@ export default function LoginPage({ onLoginSuccess, onReveal, onDone }) {
   const formRef = useRef(null);
   const [shakeTick, setShakeTick] = useState(0);
   // Riak tipis saat login diproses, muncul error, atau shift diganti.
-  const orbPulse = useOrbPulse(`${isSubmitting}|${error ? 'err' : 'ok'}|${selectedShift}`);
+  const orbPulse = useOrbPulse(`${isSubmitting}|${error ? 'err' : 'ok'}|${activeShift}`);
 
   const isOnline = useSyncExternalStore(
     subscribeOnlineStatus,
@@ -426,6 +434,7 @@ export default function LoginPage({ onLoginSuccess, onReveal, onDone }) {
       if (userRole === 'Pemilik') {
         startTransition({ ...userData, shift: null });
       } else {
+        setActiveShift(getCurrentShiftWib());
         setDetectedUser(userData); // kartu shift menggantikan form
       }
     } catch (err) {
@@ -442,8 +451,10 @@ export default function LoginPage({ onLoginSuccess, onReveal, onDone }) {
   const handleConfirmShift = (e) => {
     e.preventDefault();
     if (!detectedUser) return;
-    startSessionRequest({ shift: selectedShift }).catch(() => { });
-    startTransition({ ...detectedUser, shift: selectedShift });
+    const currentShift = getCurrentShiftWib();
+    setActiveShift(currentShift);
+    startSessionRequest({ shift: currentShift }).catch(() => { });
+    startTransition({ ...detectedUser, shift: currentShift });
   };
 
   const handleQuickFill = (u, p) => {
@@ -572,11 +583,11 @@ export default function LoginPage({ onLoginSuccess, onReveal, onDone }) {
               <div key={detectedUser ? 'shift' : 'login'} className="mx-auto my-auto w-full max-w-[360px] py-10">
                 <div className="mb-9">
                   <h1 className="in-up text-4xl font-semibold tracking-tight text-[var(--text-main)]" style={{ '--i': 0 }}>
-                    {detectedUser ? 'Pilih shift' : 'Masuk'}
+                    {detectedUser ? 'Shift berlangsung' : 'Masuk'}
                   </h1>
                   <p className="in-up mt-2 text-[15px] leading-[22px] text-[var(--text-muted-alt)]" style={{ '--i': 1 }}>
                     {detectedUser
-                      ? 'Pencatatan kas dimulai setelah shift dipilih.'
+                      ? 'Shift ditentukan otomatis sesuai jam operasional saat ini.'
                       : 'Silakan masuk dengan akun Anda.'}
                   </p>
                 </div>
@@ -604,16 +615,47 @@ export default function LoginPage({ onLoginSuccess, onReveal, onDone }) {
                     </div>
 
                     <form onSubmit={handleConfirmShift} className="space-y-4">
-                      <div className="in-up" style={{ '--i': 3 }}>
-                        <ShiftSwitch name="login-shift" value={selectedShift} onChange={setSelectedShift} />
+                      <div
+                        data-testid="active-shift-card"
+                        className={`in-up flex items-center justify-between rounded-xl border p-3.5 text-left ${
+                          activeShift === 'pagi'
+                            ? 'border-[var(--amber-500)] bg-[var(--amber-50)] ring-2 ring-[var(--amber-100)]'
+                            : 'border-[var(--royal-700)] bg-[var(--royal-50)] ring-2 ring-[var(--royal-100)]'
+                        }`}
+                        style={{ '--i': 3 }}
+                      >
+                        <span className="flex items-center gap-3">
+                          <span
+                            className={`h-3 w-3 rounded-full ${
+                              activeShift === 'pagi' ? 'bg-[var(--shift-pagi)]' : 'bg-[var(--shift-siang)]'
+                            }`}
+                            aria-hidden="true"
+                          />
+                          <span>
+                            <span
+                              className={`block text-sm font-semibold ${
+                                activeShift === 'pagi' ? 'text-[var(--amber-700)]' : 'text-[var(--royal-800)]'
+                              }`}
+                            >
+                              {activeShift === 'pagi' ? 'Shift Pagi' : 'Shift Siang / Sore'}
+                            </span>
+                            <span className="mt-0.5 flex items-center gap-1 text-xs text-[var(--text-muted)] tabular-nums">
+                              <Clock size={14} strokeWidth={1.75} aria-hidden="true" />
+                              {shiftHours[activeShift]} WIB
+                            </span>
+                          </span>
+                        </span>
+                        <span className="rounded-full bg-white/80 px-2.5 py-0.5 text-[11px] font-semibold text-[var(--text-muted)]">
+                          Aktif sekarang
+                        </span>
                       </div>
 
                       <div className="in-up space-y-2.5 pt-1" style={{ '--i': 4 }}>
                         <button type="submit" className={primaryBtn}>
                           <span>
                             Mulai shift{' '}
-                            <span key={selectedShift} className="in-swap inline-block">
-                              {selectedShift === 'pagi' ? 'pagi' : 'siang'}
+                            <span key={activeShift} className="in-swap inline-block">
+                              {activeShift === 'pagi' ? 'pagi' : 'siang'}
                             </span>
                           </span>
                         </button>

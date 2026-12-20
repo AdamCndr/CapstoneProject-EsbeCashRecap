@@ -16,16 +16,6 @@ vi.mock('../lib/motion', () => ({
   usePageReveal: () => ({ reveal: vi.fn() }),
 }));
 
-// stub ShiftSwitch
-vi.mock('../components/ui/ShiftSwitch', () => ({
-  default: ({ value, onChange }) => (
-    <select data-testid="shift-select" value={value} onChange={(e) => onChange(e.target.value)}>
-      <option value="pagi">Pagi</option>
-      <option value="siang">Siang</option>
-    </select>
-  ),
-}));
-
 function renderLogin(props = {}) {
   const defaults = {
     onLoginSuccess: vi.fn(),
@@ -89,7 +79,7 @@ describe('LoginPage: login berhasil — karyawan', () => {
   beforeEach(() => { mockLogin = vi.spyOn(apiModule, 'loginRequest'); });
   afterEach(() => vi.restoreAllMocks());
 
-  it('menampilkan panel shift (tidak langsung onLoginSuccess) untuk role non-owner', async () => {
+  it('menampilkan kartu info shift berlangsung (tanpa pemilih shift) untuk role non-owner', async () => {
     vi.spyOn(apiModule, 'setStoredToken').mockImplementation(() => {});
     const onLoginSuccess = vi.fn();
     mockLogin.mockResolvedValueOnce({
@@ -102,7 +92,8 @@ describe('LoginPage: login berhasil — karyawan', () => {
     await userEvent.type(screen.getByLabelText(/password/i), 'pass');
     fireEvent.submit(screen.getByRole('button', { name: /masuk/i }).closest('form'));
 
-    await waitFor(() => expect(screen.getByTestId('shift-select')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId('active-shift-card')).toBeInTheDocument());
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
     expect(onLoginSuccess).not.toHaveBeenCalled();
   });
 });

@@ -10,6 +10,7 @@ import Navbar from './components/Navbar';
 import Scrollbar from './components/Scrollbar';
 import TopLoadingBar from './components/TopLoadingBar';
 import LoginPage from './pages/LoginPage';
+import RelogPage from './pages/RelogPage';
 import DashboardPage from './pages/DashboardPage';
 import TransactionFormPage from './pages/TransactionFormPage';
 import OcrConfirmationPage from './pages/OcrConfirmationPage';
@@ -115,21 +116,41 @@ const getSavedPage = () => {
   }
 };
 
+const SESSION_ACTIVE_KEY = 'esbe_session_active';
+
+function getInitialAuthState() {
+  try {
+    const saved = localStorage.getItem('esbe_current_user');
+    if (!saved) return { user: null, relogUser: null };
+    const parsed = JSON.parse(saved);
+    if (!parsed) return { user: null, relogUser: null };
+
+    const isTabSessionActive = sessionStorage.getItem(SESSION_ACTIVE_KEY) === 'true';
+    if (isTabSessionActive) {
+      if (!USE_MOCK && !getStoredToken()) {
+        return { user: null, relogUser: null };
+      }
+      return { user: parsed, relogUser: null };
+    }
+
+    // Browser/tab tertutup tiba-tiba tanpa logout: paksa relog dan hapus token lama
+    if (!USE_MOCK) {
+      setStoredToken(null);
+    }
+    return { user: null, relogUser: parsed };
+  } catch {
+    return { user: null, relogUser: null };
+  }
+}
+
 function MainApp() {
   const location = useLocation();
   const navigate = useNavigate();
 
-  // 1. Autentikasi Pengguna (Pulihkan sesi dari localStorage saat refresh jika masih valid)
-  const [currentUser, setCurrentUser] = useState(() => {
-    try {
-      const saved = localStorage.getItem('esbe_current_user');
-      if (!saved) return null;
-      if (!USE_MOCK && !getStoredToken()) return null;
-      return JSON.parse(saved);
-    } catch {
-      return null;
-    }
-  });
+  // 1. Autentikasi Pengguna (Pulihkan sesi hanya jika tab masih aktif; jika tidak, arahkan ke Relog Akun)
+  const [initialAuth] = useState(getInitialAuthState);
+  const [currentUser, setCurrentUser] = useState(initialAuth.user);
+  const [relogUser, setRelogUser] = useState(initialAuth.relogUser);
 
   // 2. Navigasi Halaman Aktif diturunkan dari URL saat sudah login
   const currentPage = currentUser
@@ -157,18 +178,31 @@ function MainApp() {
     navigate(PAGE_PATHS[currentPage] || '/dashboard', { replace: true });
   }, [currentUser, currentPage, location.pathname, location.hash, navigate]);
 
-  // Simpan session pengguna ke localStorage
+  // Simpan session pengguna ke localStorage & penanda tab aktif ke sessionStorage
   useEffect(() => {
     try {
       if (currentUser) {
         localStorage.setItem('esbe_current_user', JSON.stringify(currentUser));
-      } else {
+        sessionStorage.setItem(SESSION_ACTIVE_KEY, 'true');
+      } else if (!relogUser) {
         localStorage.removeItem('esbe_current_user');
+        sessionStorage.removeItem(SESSION_ACTIVE_KEY);
       }
     } catch {
       /* abaikan jika storage non-aktif */
     }
-  }, [currentUser]);
+  }, [currentUser, relogUser]);
+
+  // Konfirmasi saat menutup tab/browser hanya ketika user sedang login (bukan di halaman login/relog)
+  useEffect(() => {
+    if (!currentUser || relogUser) return undefined;
+    const handleBeforeUnload = (e) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [currentUser, relogUser]);
 
   // Simpan halaman aktif terakhir ke localStorage
   useEffect(() => {
@@ -373,26 +407,10 @@ function MainApp() {
     [ownerNotifications],
   );
 
-  const duplicateNotifications = useMemo(
-    () =>
-      transactions
-        .filter((t) => t.isDuplicate || t.status === 'perlu_ditinjau')
-        .map((t) => ({
-          id: `dup-${t.id}`,
-          trxId: t.id,
-          title: t.title || 'Transaksi non-tunai',
-          amount: Number(t.amount || 0),
-          date: t.date || '',
-          shift: t.shift || 'pagi',
-          createdByName: t.createdByName || null,
-        })),
-    [transactions],
-  );
-
   // Buka panel notifikasi otomatis selama 5 detik saat owner pertama kali membuka aplikasi
   useEffect(() => {
     if (!isOwner || !appRevealed || autoOpenedNotifRef.current) return undefined;
-    if (unreadNotifications.length + duplicateNotifications.length === 0) return undefined;
+    if (unreadNotifications.length === 0) return undefined;
 
     autoOpenedNotifRef.current = true;
     const openTimer = setTimeout(() => setNotifOpen(true), 0);
@@ -401,7 +419,7 @@ function MainApp() {
       clearTimeout(openTimer);
       clearTimeout(closeTimer);
     };
-  }, [isOwner, appRevealed, unreadNotifications.length, duplicateNotifications.length]);
+  }, [isOwner, appRevealed, unreadNotifications.length]);
 
   // Polling realtime untuk transaksi, ringkasan dashboard, dan sesi shift aktif
   const pollRealtimeDashboard = useCallback(async () => {
@@ -420,6 +438,7 @@ function MainApp() {
 
   // Handler Login: Pemilik dan Karyawan diarahkan langsung ke dashboard
   const handleLoginSuccess = (userData) => {
+    setRelogUser(null);
     setCurrentUser(userData);
     const targetPage = 'dashboard';
     navigatePage(targetPage, { replace: true });
@@ -427,6 +446,7 @@ function MainApp() {
     setAppRevealed(false);
     setShowAuth(true);
     try {
+      sessionStorage.setItem(SESSION_ACTIVE_KEY, 'true');
       localStorage.setItem('esbe_current_user', JSON.stringify(userData));
       localStorage.setItem('esbe_current_page', targetPage);
     } catch {
@@ -461,6 +481,7 @@ function MainApp() {
   // Handler Logout
   const handleLogout = () => {
     setStoredToken(null);
+    setRelogUser(null);
     setCurrentUser(null);
     navigate('/', { replace: true });
     setSearchQuery('');
@@ -474,6 +495,32 @@ function MainApp() {
       setTransactions([]);
     }
     try {
+      sessionStorage.removeItem(SESSION_ACTIVE_KEY);
+      localStorage.removeItem('esbe_current_user');
+      localStorage.removeItem('esbe_current_page');
+    } catch {
+      /* abaikan */
+    }
+  };
+
+  const handleRelogSuccess = (userData) => {
+    setRelogUser(null);
+    setCurrentUser(userData);
+    setAppRevealed(true);
+    setShowAuth(false);
+    try {
+      sessionStorage.setItem(SESSION_ACTIVE_KEY, 'true');
+      localStorage.setItem('esbe_current_user', JSON.stringify(userData));
+    } catch {
+      /* abaikan */
+    }
+  };
+
+  const handleCancelRelog = () => {
+    setStoredToken(null);
+    setRelogUser(null);
+    try {
+      sessionStorage.removeItem(SESSION_ACTIVE_KEY);
       localStorage.removeItem('esbe_current_user');
       localStorage.removeItem('esbe_current_page');
     } catch {
@@ -911,7 +958,7 @@ function MainApp() {
               onAddTransaction={() => navigatePage('form')}
               ownerStats={ownerStats}
               onExportCSV={() => setHeaderExportOpen(true)}
-              unreadCount={isOwner ? unreadNotifications.length + duplicateNotifications.length : 0}
+              unreadCount={isOwner ? unreadNotifications.length : 0}
               onNotificationsClick={() => {
                 if (isOwner) setNotifOpen((prev) => !prev);
               }}
@@ -1127,13 +1174,14 @@ function MainApp() {
                 <h2 className="text-sm font-semibold text-[var(--text-main)]">Notifikasi Tutup Sesi</h2>
               </div>
               <div className="flex items-center gap-2">
-                {unreadNotifications.length > 0 && (
+                {ownerNotifications.length > 0 && (
                   <button
                     type="button"
+                    disabled={unreadNotifications.length === 0}
                     onClick={() => handleMarkNotificationsRead([])}
-                    className="cursor-pointer text-xs font-medium text-[var(--royal-600)] hover:underline"
+                    className="cursor-pointer text-xs font-medium text-[var(--royal-600)] hover:underline disabled:cursor-default disabled:text-[var(--text-muted)] disabled:no-underline"
                   >
-                    Tandai dibaca
+                    Lihat semua
                   </button>
                 )}
                 <button
@@ -1147,40 +1195,12 @@ function MainApp() {
               </div>
             </div>
             <div className="max-h-96 divide-y divide-[var(--border-default)] overflow-y-auto">
-              {ownerNotifications.length === 0 && duplicateNotifications.length === 0 ? (
+              {ownerNotifications.length === 0 ? (
                 <p className="px-4 py-8 text-center text-xs text-[var(--text-muted)]">
                   Belum ada notifikasi untuk saat ini.
                 </p>
               ) : (
                 <>
-                  {duplicateNotifications.map((d) => (
-                    <div
-                      key={d.id}
-                      className="flex items-start justify-between gap-3 bg-[var(--amber-50,rgba(245,158,11,0.08))] px-4 py-3 text-xs"
-                    >
-                      <div className="min-w-0 space-y-0.5">
-                        <p className="font-semibold text-[var(--text-main)]">
-                          Indikasi duplikat · {d.trxId}
-                        </p>
-                        <p className="truncate text-[var(--text-muted)]">
-                          {d.title} ({d.date})
-                        </p>
-                        <p className="font-semibold text-[var(--amber-600,#d97706)] tabular-nums">
-                          Rp {d.amount.toLocaleString('id-ID')} · Perlu ditinjau
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setNotifOpen(false);
-                          navigateToPage('history');
-                        }}
-                        className="shrink-0 cursor-pointer rounded-lg border border-[color:var(--amber-300,#fcd34d)] bg-[var(--surface-card)] px-2.5 py-1 font-medium text-[var(--amber-700,#b45309)] hover:bg-[var(--amber-50,rgba(245,158,11,0.12))]"
-                      >
-                        Tinjau
-                      </button>
-                    </div>
-                  ))}
                   {ownerNotifications.map((n) => (
                   <div
                     key={n.id}
@@ -1220,7 +1240,18 @@ function MainApp() {
 
       {/* LOGIN + SAMBUTAN: satu komponen, tetap mounted sampai cross-fade selesai.
           Jangan pindahkan posisinya di JSX agar tidak ter-remount. */}
-      {(!currentUser || showAuth) && (
+      {/* RELOG: tampil saat sesi sebelumnya tertutup mendadak tanpa logout */}
+      {!currentUser && relogUser && (
+        <RelogPage
+          relogUser={relogUser}
+          onRelogSuccess={handleRelogSuccess}
+          onSwitchAccount={handleCancelRelog}
+        />
+      )}
+
+      {/* LOGIN + SAMBUTAN: satu komponen, tetap mounted sampai cross-fade selesai.
+          Jangan pindahkan posisinya di JSX agar tidak ter-remount. */}
+      {((!currentUser && !relogUser) || showAuth) && (
         <LoginPage
           onLoginSuccess={handleLoginSuccess}
           onReveal={handleAuthReveal}

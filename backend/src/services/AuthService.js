@@ -14,7 +14,7 @@ function getCurrentShiftWib() {
     new Intl.DateTimeFormat('en-US', {
       timeZone: 'Asia/Jakarta',
       hour: '2-digit',
-      hour12: false,
+      hourCycle: 'h23',
     }).format(new Date()),
   );
   return wibHour < 14 ? 'pagi' : 'siang';
@@ -119,6 +119,33 @@ class AuthService {
    * @returns {Promise<string | null>}
    */
   async ensureActiveShiftSession(employeeId) {
+    const activeOther = await this._query(
+      `SELECT ss.id, ss.shift, u.fullname AS employee_name, u.username AS employee_username
+       FROM shift_sessions ss
+       INNER JOIN users u ON u.user_id = ss.employee_id
+       WHERE ss.employee_id <> $1 AND ss.ended_at IS NULL
+       ORDER BY ss.started_at DESC
+       LIMIT 1`,
+      [employeeId],
+    );
+
+    if (activeOther.rowCount > 0) {
+      const other = activeOther.rows[0];
+      const holderName = other.employee_name || other.employee_username || 'karyawan sebelumnya';
+      const activeShiftLabel = other.shift === 'siang' ? 'Shift Siang' : 'Shift Pagi';
+      const currentShift = getCurrentShiftWib();
+
+      const message =
+        other.shift !== currentShift
+          ? `${activeShiftLabel} (${holderName}) masih berlangsung dan belum tutup shift. Harap tunggu shift pertama tutup shift terlebih dahulu sebelum login untuk shift selanjutnya.`
+          : `${activeShiftLabel} sudah login oleh ${holderName} dan masih berlangsung. Harap menunggu shift ${other.shift === 'pagi' ? 'siang' : 'berikutnya'} atau tunggu ${holderName} tutup shift terlebih dahulu.`;
+
+      throw new ConflictError(message, 'ACTIVE_SHIFT_EXISTS', {
+        activeShift: other.shift,
+        activeEmployeeName: holderName,
+      });
+    }
+
     const existing = await this._query(
       `SELECT id
        FROM shift_sessions
