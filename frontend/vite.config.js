@@ -9,5 +9,8 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: './src/__tests__/setup.js',
     include: ['src/__tests__/**/*.test.{js,jsx}'],
+    env: {
+      VITE_USE_MOCK: 'false',
+    },
   },
 })

@@ -11,6 +11,7 @@ import {
   TrendingUp,
   CalendarDays,
   Check,
+  Clock,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -327,7 +328,7 @@ function DateField({ value, onChange }) {
         aria-label={`Pilih tanggal, ${label}`}
         onClick={openPanel}
         style={{ background: PAGE_BG }}
-        className={`group relative flex min-h-12 sm:min-h-14 w-full items-center gap-3 sm:w-auto rounded-2xl px-3.5 sm:px-4 py-1.5 shadow-[var(--shadow-inset-hero)] outline-none transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[var(--shadow-inset-hero-hover)] active:translate-y-0 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[color:var(--ring-on-dark)] motion-reduce:transition-none ${open ? 'ring-2 ring-[color:var(--ring-on-dark)]' : ''}`}
+        className={`group relative flex min-h-12 sm:min-h-14 w-full items-center gap-3 lg:w-auto rounded-2xl px-3.5 sm:px-4 py-1.5 shadow-[var(--shadow-inset-hero)] outline-none transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[var(--shadow-inset-hero-hover)] active:translate-y-0 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[color:var(--ring-on-dark)] motion-reduce:transition-none ${open ? 'ring-2 ring-[color:var(--ring-on-dark)]' : ''}`}
       >
         <CalendarDays className="h-4 w-4 sm:h-5 sm:w-5 shrink-0 text-[var(--royal-600)] transition-transform duration-200 group-hover:scale-110 group-hover:-rotate-6" aria-hidden="true" />
         <span className="text-sm sm:text-base font-semibold tabular-nums text-[var(--text-main)]">{label}</span>
@@ -511,6 +512,97 @@ function ShiftSwitch({ value, onChange, compact = false }) {
       })}
 
 
+    </div>
+  );
+}
+
+// ── Filter shift versi mobile: dropdown (gaya sama dengan DateField) ─────────
+const SHIFT_ICONS = { semua: Clock, pagi: Sun, siang: Sunset };
+
+function ShiftDropdown({ value, onChange, className = '' }) {
+  const id = useId();
+  const btnRef = useRef(null);
+  const [open, setOpen] = useState(false);
+  const selIdx = Math.max(0, SHIFT_OPTIONS.findIndex(([v]) => v === value));
+  const [active, setActive] = useState(selIdx);
+  const [, curLabel, curHint] = SHIFT_OPTIONS[selIdx];
+  const CurIcon = SHIFT_ICONS[value] || Clock;
+
+  const close = useCallback(() => setOpen(false), []);
+  const openMenu = () => { setActive(selIdx); setOpen(true); };
+  const pick = (v) => { onChange(v); close(); btnRef.current?.focus(); };
+
+  const onKeyDown = (e) => {
+    if (!open) {
+      if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) { e.preventDefault(); openMenu(); }
+      return;
+    }
+    const last = SHIFT_OPTIONS.length - 1;
+    if (e.key === 'ArrowDown') { e.preventDefault(); setActive((i) => Math.min(last, i + 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((i) => Math.max(0, i - 1)); }
+    else if (e.key === 'Home') { e.preventDefault(); setActive(0); }
+    else if (e.key === 'End') { e.preventDefault(); setActive(last); }
+    else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(SHIFT_OPTIONS[active][0]); }
+    else if (e.key === 'Tab') close();
+  };
+
+  return (
+    <div className={`relative min-w-0 flex-1 ${className}`}>
+      <button
+        ref={btnRef}
+        type="button"
+        role="combobox"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={`${id}-list`}
+        aria-activedescendant={open ? `${id}-${active}` : undefined}
+        aria-label={`Filter shift, ${curLabel} ${curHint}`}
+        onClick={() => (open ? close() : openMenu())}
+        onKeyDown={onKeyDown}
+        style={{ background: PAGE_BG }}
+        className={`group relative flex min-h-12 sm:min-h-14 w-full items-center gap-2.5 rounded-2xl px-3.5 py-1.5 text-left shadow-[var(--shadow-inset-hero)] outline-none transition-all duration-200 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[color:var(--ring-on-dark)] motion-reduce:transition-none ${open ? 'ring-2 ring-[color:var(--ring-on-dark)]' : ''}`}
+      >
+        <CurIcon className="h-4 w-4 shrink-0 text-[var(--royal-600)]" aria-hidden="true" />
+        <span className="flex min-w-0 flex-col leading-tight">
+          <span className="truncate text-sm font-semibold text-[var(--text-main)]">{curLabel}</span>
+          <span className="whitespace-nowrap text-[10px] tabular-nums text-[var(--text-muted-alt)]">{curHint}</span>
+        </span>
+        <ChevronDown aria-hidden="true" className={`ml-auto h-4 w-4 shrink-0 text-[var(--text-muted)] transition-transform duration-300 ${open ? 'rotate-180' : ''}`} />
+      </button>
+
+      <FloatingPanel
+        open={open}
+        anchorRef={btnRef}
+        onClose={close}
+        matchWidth
+        className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] p-1 shadow-[var(--shadow-popover-md)]"
+      >
+        <ul id={`${id}-list`} role="listbox" aria-label="Filter shift">
+          {SHIFT_OPTIONS.map(([val, label, hint], i) => {
+            const isSel = val === value;
+            const Icon = SHIFT_ICONS[val] || Clock;
+            return (
+              <li
+                key={val}
+                id={`${id}-${i}`}
+                role="option"
+                aria-selected={isSel}
+                onMouseEnter={() => setActive(i)}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => pick(val)}
+                className={`flex cursor-pointer select-none items-center gap-3 rounded-lg px-2.5 py-2.5 transition-colors duration-100 active:scale-[0.98] ${i === active ? 'bg-[var(--surface-muted)]' : ''} ${isSel ? 'text-[var(--royal-600)]' : 'text-[var(--text-main)]'}`}
+              >
+                <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
+                <span className="flex min-w-0 flex-1 flex-col leading-tight">
+                  <span className={`text-sm ${isSel ? 'font-semibold' : 'font-medium'}`}>{label}</span>
+                  <span className="whitespace-nowrap text-[11px] tabular-nums text-[var(--text-muted-alt)]">{hint}</span>
+                </span>
+                <Check aria-hidden="true" className={`h-4 w-4 shrink-0 transition-all duration-200 ${isSel ? 'scale-100 opacity-100' : 'scale-50 opacity-0'}`} />
+              </li>
+            );
+          })}
+        </ul>
+      </FloatingPanel>
     </div>
   );
 }
@@ -1428,7 +1520,7 @@ export default function DashboardPage({
 
         <div className="relative flex flex-col gap-4 sm:gap-5">
           {/* Atas: waktu + sapaan di kiri, filter di kanan */}
-          <div className="relative z-10 flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end sm:justify-between" style={reveal(1, 10)}>
+          <div className="relative z-10 flex min-w-0 flex-col gap-3 sm:gap-4 lg:flex-row lg:items-end lg:justify-between" style={reveal(1, 10)}>
             <div className="flex flex-col gap-2">
               <LiveClock icon={GreetIcon} />
               <h1 className="space-y-0.5 font-semibold tracking-tight leading-[1.15] break-words">
@@ -1437,10 +1529,18 @@ export default function DashboardPage({
               </h1>
             </div>
             {isOwner && (
-              <div className="flex flex-row items-end gap-2 sm:flex-wrap sm:gap-3">
-                <DateField value={selectedDate} onChange={setSelectedDate} />
+              <div className="flex w-full min-w-0 flex-row items-end gap-2 sm:gap-3 lg:w-auto lg:flex-wrap">
+                <div className="min-w-0 flex-1 lg:flex-none">
+                  <DateField value={selectedDate} onChange={setSelectedDate} />
+                </div>
                 {!lockedShift ? (
-                  <ShiftSwitch value={selectedShift} onChange={setSelectedShift} />
+                  <>
+                    {/* Mobile & tablet: dropdown ringkas. Desktop (lg+): segmented switch. */}
+                    <ShiftDropdown className="lg:hidden" value={selectedShift} onChange={setSelectedShift} />
+                    <div className="hidden lg:block">
+                      <ShiftSwitch value={selectedShift} onChange={setSelectedShift} />
+                    </div>
+                  </>
                 ) : (
                   <div className="inline-flex min-h-12 sm:min-h-14 items-center rounded-2xl border border-[var(--glass-border)] bg-[var(--glass-subtle)] px-4 text-sm font-semibold text-[var(--text-inverse)] backdrop-blur-xl">
                     Shift {lockedShift === 'pagi' ? 'Pagi' : 'Siang'}
@@ -2140,11 +2240,10 @@ export default function DashboardPage({
                       src={previewProofUrl}
                       alt="Bukti transaksi"
                       onClick={() => setProofZoom((z) => !z)}
-                      className={`mx-auto rounded-lg bg-[var(--surface-card)] ${
-                        proofZoom
-                          ? 'max-w-none cursor-zoom-out'
-                          : 'max-h-[60vh] max-w-full cursor-zoom-in object-contain'
-                      }`}
+                      className={`mx-auto rounded-lg bg-[var(--surface-card)] ${proofZoom
+                        ? 'max-w-none cursor-zoom-out'
+                        : 'max-h-[60vh] max-w-full cursor-zoom-in object-contain'
+                        }`}
                     />
                   )}
                 </div>

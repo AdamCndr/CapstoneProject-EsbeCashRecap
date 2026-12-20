@@ -99,7 +99,7 @@ export const userService = {
       const rows = response.data?.data || [];
       return rows.map(mapBackendUserToUi);
     } catch (err) {
-      throw new Error(extractApiErrorMessage(err, 'Gagal memuat daftar pengguna dari server backend.'));
+      throw new Error(extractApiErrorMessage(err, 'Gagal memuat daftar pengguna dari server backend.'), { cause: err });
     }
   },
 
@@ -143,7 +143,8 @@ export const userService = {
       return mapBackendUserToUi(res.data?.data);
     } catch (err) {
       throw new Error(
-        extractApiErrorMessage(err, 'Gagal mendaftarkan akun. Pastikan server backend aktif.')
+        extractApiErrorMessage(err, 'Gagal mendaftarkan akun. Pastikan server backend aktif.'),
+        { cause: err }
       );
     }
   },
@@ -177,7 +178,7 @@ export const userService = {
       const res = await api.put(`/users/${id}`, payload);
       return mapBackendUserToUi(res.data?.data);
     } catch (err) {
-      throw new Error(extractApiErrorMessage(err, 'Gagal memperbarui akun pengguna.'));
+      throw new Error(extractApiErrorMessage(err, 'Gagal memperbarui akun pengguna.'), { cause: err });
     }
   },
 
@@ -197,7 +198,7 @@ export const userService = {
       await api.delete(`/users/${id}`);
       return true;
     } catch (err) {
-      throw new Error(extractApiErrorMessage(err, 'Gagal menghapus akun pengguna.'));
+      throw new Error(extractApiErrorMessage(err, 'Gagal menghapus akun pengguna.'), { cause: err });
     }
   },
 
@@ -250,7 +251,7 @@ export const userService = {
         ...mapBackendUserToUi(user),
       };
     } catch (err) {
-      throw new Error(extractApiErrorMessage(err, 'Gagal memperbarui pengaturan akun.'));
+      throw new Error(extractApiErrorMessage(err, 'Gagal memperbarui pengaturan akun.'), { cause: err });
     }
   }
 };

@@ -678,7 +678,7 @@ export default function Navbar({
             <span
               role="img"
               aria-label="Logo Esbe Cash Recap"
-              className={`block h-20 w-20 shrink-0 bg-white transition-transform duration-500 ${EASE_OUT} hover:scale-105 active:scale-95 motion-reduce:transform-none`}
+              className={`block h-11 w-20 shrink-0 bg-white transition-transform duration-500 ${EASE_OUT} hover:scale-105 active:scale-95 motion-reduce:transform-none`}
               style={{
                 WebkitMaskImage: 'url(/logo-esbe.png)',
                 maskImage: 'url(/logo-esbe.png)',
@@ -691,8 +691,8 @@ export default function Navbar({
               }}
             />
 
-            <div className={`mb-6 leading-none ${LABEL_BASE} ${expanded ? LABEL_ON : LABEL_OFF} lg:pl-1.5`}>
-              <span className="text-xl font-semibold tracking-tight text-white">Cash Recap</span>
+            <div className={`leading-none ${LABEL_BASE} ${expanded ? LABEL_ON : LABEL_OFF} lg:pl-2`}>
+              <span className="text-lg font-semibold tracking-tight text-white">Cash Recap</span>
             </div>
           </div>
 

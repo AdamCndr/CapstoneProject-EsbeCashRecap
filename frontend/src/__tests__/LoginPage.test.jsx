@@ -33,7 +33,7 @@ describe('LoginPage: rendering', () => {
 
   it('menampilkan input password', () => {
     renderLogin();
-    expect(screen.getByLabelText(/password/i)).toBeInTheDocument();
+    expect(screen.getByLabelText('Password')).toBeInTheDocument();
   });
 
   it('menampilkan tombol Masuk', () => {
@@ -57,14 +57,14 @@ describe('LoginPage: login berhasil — owner', () => {
     renderLogin({ onLoginSuccess });
 
     await userEvent.type(screen.getByLabelText(/username/i), 'owner');
-    await userEvent.type(screen.getByLabelText(/password/i), 'secret');
+    await userEvent.type(screen.getByLabelText('Password'), 'secret');
     fireEvent.submit(screen.getByRole('button', { name: /masuk/i }).closest('form'));
 
     // Token harus tersimpan segera setelah login berhasil
     await waitFor(() => expect(mockSetToken).toHaveBeenCalledWith('jwt-tok'));
 
-    // Layar greeting "Welcome" muncul — tanda transisi owner berjalan
-    expect(await screen.findByText(/welcome/i, {}, { timeout: 3000 })).toBeInTheDocument();
+    // Layar greeting "Selamat datang" muncul — tanda transisi owner berjalan
+    expect(await screen.findByText(/selamat datang/i, {}, { timeout: 3000 })).toBeInTheDocument();
 
     // onLoginSuccess dipanggil di fase 'greet' setelah HOLD_MS delay;
     // karena komponen menggunakan real timers, cukup verifikasi bahwa loginRequest dipanggil
@@ -89,7 +89,7 @@ describe('LoginPage: login berhasil — karyawan', () => {
     renderLogin({ onLoginSuccess });
 
     await userEvent.type(screen.getByLabelText(/username/i), 'budi');
-    await userEvent.type(screen.getByLabelText(/password/i), 'pass');
+    await userEvent.type(screen.getByLabelText('Password'), 'pass');
     fireEvent.submit(screen.getByRole('button', { name: /masuk/i }).closest('form'));
 
     await waitFor(() => expect(screen.getByTestId('active-shift-card')).toBeInTheDocument());
@@ -114,7 +114,7 @@ describe('LoginPage: login gagal', () => {
     renderLogin();
 
     await userEvent.type(screen.getByLabelText(/username/i), 'employee');
-    await userEvent.type(screen.getByLabelText(/password/i), 'wrong');
+    await userEvent.type(screen.getByLabelText('Password'), 'wrong');
     fireEvent.submit(screen.getByRole('button', { name: /masuk/i }).closest('form'));
 
     expect(await screen.findByText(/username atau password salah/i)).toBeInTheDocument();
@@ -126,7 +126,7 @@ describe('LoginPage: login gagal', () => {
     renderLogin();
 
     await userEvent.type(screen.getByLabelText(/username/i), 'adam');
-    await userEvent.type(screen.getByLabelText(/password/i), 'secret');
+    await userEvent.type(screen.getByLabelText('Password'), 'secret');
     fireEvent.submit(screen.getByRole('button', { name: /masuk/i }).closest('form'));
 
     expect(await screen.findByText(/gagal login/i)).toBeInTheDocument();

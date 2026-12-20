@@ -49,7 +49,7 @@ describe('Bukti dan pairing kamera pada pencatatan non-tunai', () => {
     vi.mocked(extractTransactionProofRequest).mockResolvedValue({ data: ocrResult });
     render(<OcrConfirmationPage currentShift="siang" onConfirmTransaction={onConfirm} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Bukti transaksi' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Unggah bukti transaksi' }));
     const dialog = within(screen.getByRole('dialog', { name: 'Bukti transaksi' }));
     fireEvent.change(dialog.getByLabelText(/Pilih foto bukti/), { target: { files: [file] } });
 
@@ -58,8 +58,8 @@ describe('Bukti dan pairing kamera pada pencatatan non-tunai', () => {
       shift: 'siang',
       paymentMethod: 'nontunai',
     });
-    expect(screen.getByLabelText('Nominal terbaca (Rp)')).toHaveValue(125000);
-    expect(screen.getByLabelText('ID transaksi')).toHaveValue('0000123456');
+    expect(screen.getByLabelText('Nominal terbaca (Rp)')).toHaveValue('125.000');
+    expect(screen.getAllByText('0000123456').length).toBeGreaterThan(0);
 
     fireEvent.click(dialog.getByRole('button', { name: 'Selesai' }));
     fireEvent.change(screen.getByLabelText('Nama pelanggan'), { target: { value: 'Budi' } });

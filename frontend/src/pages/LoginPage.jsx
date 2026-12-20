@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { ArrowLeft, Clock, Eye, EyeOff, Lock, ShieldCheck, User, WifiOff } from 'lucide-react';
+import { ArrowLeft, ChevronDown, Clock, Eye, EyeOff, Lock, ShieldCheck, User, WifiOff } from 'lucide-react';
 import { Notice, shiftHours } from '../lib/ui';
+import ShiftSwitch from '../components/ui/ShiftSwitch';
 import { loginRequest, mapRoleToUi, setStoredToken, startSessionRequest } from '../services/api';
 import GridSpinner from '../components/GridSpinner';
 import OrbField, { OrbStyle, useOrbParallax, useOrbPulse } from '../components/ui/HeroOrbs';
@@ -57,7 +58,7 @@ const ROLES = [
   ['Pemilik toko', 'Memantau ringkasan dashboard, memeriksa riwayat transaksi, dan meninjau laporan rekap kas tiap shift.'],
 ];
 
-const SECTION = 'flex min-h-[65vh] flex-col justify-center border-t border-white/10 py-12 lg:min-h-full lg:snap-start lg:border-t-0 lg:pb-16 lg:pt-28';
+const SECTION = 'flex flex-col justify-center border-t border-white/10 py-10 sm:py-12 lg:min-h-full lg:snap-start lg:border-t-0 lg:pb-16 lg:pt-28';
 
 const NAV_SECTIONS = [
   ['hero', 'Kelola kas'],
@@ -93,15 +94,15 @@ function SectionRail({ active, onSelect }) {
           className={`group/item relative flex items-center justify-end px-3 py-[3px] transition-colors duration-300 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white ${active === i ? 'text-white' : 'text-white/60 hover:text-white'}`}
         >
           {/* Label absolute agar area hover tidak melebar saat tersembunyi. */}
-            <span className="pointer-events-none absolute right-full translate-x-3 whitespace-nowrap text-xs font-medium opacity-0 transition-all duration-300 ease-out group-hover:pointer-events-auto group-hover:translate-x-0 group-hover:opacity-100 group-focus-within:translate-x-0 group-focus-within:opacity-100 motion-reduce:transition-none">
-              <span className={`block transition-transform duration-200 group-hover/item:-translate-x-1 motion-reduce:transition-none ${active === i ? '-translate-x-1' : ''}`}>
-                {label}
-              </span>
+          <span className="pointer-events-none absolute right-full translate-x-3 whitespace-nowrap text-xs font-medium opacity-0 transition-all duration-300 ease-out group-hover:pointer-events-auto group-hover:translate-x-0 group-hover:opacity-100 group-focus-within:translate-x-0 group-focus-within:opacity-100 motion-reduce:transition-none">
+            <span className={`block transition-transform duration-200 group-hover/item:-translate-x-1 motion-reduce:transition-none ${active === i ? '-translate-x-1' : ''}`}>
+              {label}
             </span>
-            <span
-              aria-hidden="true"
-              className="rail-strip h-12 w-1 shrink-0 origin-right rounded-full bg-white/25 transition-all duration-200 group-hover/item:scale-x-150 group-hover/item:bg-white/60 motion-reduce:transition-none"
-            />
+          </span>
+          <span
+            aria-hidden="true"
+            className="rail-strip h-12 w-1 shrink-0 origin-right rounded-full bg-white/25 transition-all duration-200 group-hover/item:scale-x-150 group-hover/item:bg-white/60 motion-reduce:transition-none"
+          />
         </button>
       ))}
     </nav>
@@ -347,7 +348,7 @@ export default function LoginPage({ onLoginSuccess, onReveal, onDone }) {
   useEffect(() => {
     if (!shakeTick) return;
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-    formRef.current?.animate(
+    formRef.current?.animate?.(
       [
         { transform: 'translateX(0)' },
         { transform: 'translateX(-7px)' },
@@ -518,12 +519,12 @@ export default function LoginPage({ onLoginSuccess, onReveal, onDone }) {
               <div
                 ref={scrollRef}
                 onScroll={handleSectionScroll}
-                className="relative overflow-x-hidden scroll-smooth [scrollbar-width:none] [&::-webkit-scrollbar]:hidden px-6 sm:px-10 lg:h-full lg:snap-y lg:snap-mandatory lg:overflow-y-auto lg:px-14"
+                className="relative overflow-x-hidden scroll-smooth [scrollbar-width:none] [&::-webkit-scrollbar]:hidden px-6 pb-[env(safe-area-inset-bottom,0px)] sm:px-10 lg:h-full lg:snap-y lg:snap-mandatory lg:overflow-y-auto lg:px-14 lg:pb-0"
                 onMouseMove={orbParallax.onMouseMove}
                 onMouseLeave={orbParallax.onMouseLeave}
               >
                 <div className="relative mx-auto flex w-full max-w-2xl flex-col lg:h-full">
-                  <section id="hero" className="flex min-h-[70vh] flex-col justify-center pb-12 pt-28 lg:min-h-full lg:snap-start lg:pb-16">
+                  <section id="hero" className="flex flex-col justify-center pb-10 pt-24 sm:pt-28 lg:min-h-full lg:snap-start lg:pb-16">
                     <h2
                       data-reveal
                       className="rv-words text-4xl font-semibold leading-[1.1] tracking-tight text-white sm:text-5xl lg:text-6xl"
@@ -579,10 +580,10 @@ export default function LoginPage({ onLoginSuccess, onReveal, onDone }) {
             </div>
 
             {/* KANAN: panel autentikasi */}
-            <div className="relative order-first flex flex-col rounded-b-3xl bg-white px-6 py-6 pb-[max(1.5rem,env(safe-area-inset-bottom,0px))] text-[var(--text-main)] shadow-2xl sm:px-10 lg:order-none lg:overflow-y-auto lg:rounded-none lg:rounded-l-[2rem]">
-              <div key={detectedUser ? 'shift' : 'login'} className="mx-auto my-auto w-full max-w-[360px] py-10">
-                <div className="mb-9">
-                  <h1 className="in-up text-4xl font-semibold tracking-tight text-[var(--text-main)]" style={{ '--i': 0 }}>
+            <div className="relative order-first flex min-h-[100dvh] flex-col rounded-b-3xl bg-white px-6 py-6 pt-[max(1.5rem,env(safe-area-inset-top,0px))] pb-[max(1.5rem,env(safe-area-inset-bottom,0px))] text-[var(--text-main)] shadow-2xl sm:px-10 lg:order-none lg:min-h-0 lg:overflow-y-auto lg:rounded-none lg:rounded-l-[2rem]">
+              <div key={detectedUser ? 'shift' : 'login'} className="mx-auto my-auto w-full max-w-[360px] py-4 sm:max-w-[420px] sm:py-10 lg:max-w-[360px]">
+                <div className="mb-6 sm:mb-9">
+                  <h1 className="in-up text-3xl font-semibold sm:text-4xl tracking-tight text-[var(--text-main)]" style={{ '--i': 0 }}>
                     {detectedUser ? 'Shift berlangsung' : 'Masuk'}
                   </h1>
                   <p className="in-up mt-2 text-[15px] leading-[22px] text-[var(--text-muted-alt)]" style={{ '--i': 1 }}>
@@ -773,7 +774,7 @@ export default function LoginPage({ onLoginSuccess, onReveal, onDone }) {
                         </span>
                       </button>
 
-                      <p className="in-up text-center text-xs text-[var(--text-muted)]" style={{ '--i': 5 }}>
+                      <p className="in-up text-balance text-center text-xs text-[var(--text-muted)]" style={{ '--i': 5 }}>
                         Lupa password atau kendala akun? Hubungi Owner / Admin toko.
                       </p>
 
@@ -814,6 +815,20 @@ export default function LoginPage({ onLoginSuccess, onReveal, onDone }) {
                   </>
                 )}
               </div>
+              <button
+                type="button"
+                onClick={() =>
+                  document.getElementById('hero')?.scrollIntoView({
+                    behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+                    block: 'start',
+                  })
+                }
+                className={`in-fade mx-auto mb-1 flex min-h-11 flex-col items-center justify-center text-xs text-[var(--text-muted)] transition-colors hover:text-[var(--text-main)] lg:hidden ${focusRing}`}
+                style={{ '--i': 11 }}
+              >
+                Geser untuk mengenal aplikasi
+                <ChevronDown size={18} strokeWidth={1.75} aria-hidden="true" />
+              </button>
               <p className="in-fade text-center text-xs text-[var(--text-muted)]" style={{ '--i': 12 }}>© {new Date().getFullYear()} Fotocopy Esbe Lampu Merah</p>
             </div>
           </div>

@@ -1,11 +1,15 @@
 import { useEffect, useState } from 'react';
 import {
+  AtSign,
   Check,
   CheckCircle2,
   Eye,
   EyeOff,
+  KeyRound,
   Lightbulb,
   Lock,
+  Mail,
+  ShieldAlert,
   ShieldCheck,
   User,
   X
@@ -125,6 +129,60 @@ function CardHeader({ title, hint, right }) {
     </div>
   );
 }
+
+// Judul kelompok di dalam formulir: ikon dalam tile + garis tipis (tanpa dot).
+function SectionLabel({ icon: Icon, children }) {
+  return (
+    <div className="mb-3 flex items-center gap-2.5 sm:mb-4">
+      <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-[var(--royal-50)] text-[var(--royal-600)]">
+        <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+      </span>
+      <h3 className="text-sm font-semibold text-[var(--text-main)]">{children}</h3>
+      <span aria-hidden="true" className="h-px flex-1 bg-[var(--border-default)]" />
+    </div>
+  );
+}
+
+// Daftar tips: tiap butir memakai ikon sendiri, bukan bullet bulat.
+const strong = 'font-medium text-[var(--text-main)]';
+const TIPS = [
+  {
+    icon: User,
+    body: (
+      <>
+        Gunakan <strong className={strong}>nama lengkap</strong> yang jelas agar mudah dikenali di riwayat transaksi.
+      </>
+    )
+  },
+  {
+    icon: AtSign,
+    body: (
+      <>
+        Pilih <strong className={strong}>username</strong> unik (huruf kecil, angka, titik, <code className="font-mono">_</code>, atau{' '}
+        <code className="font-mono">-</code>) minimal 3 karakter.
+      </>
+    )
+  },
+  {
+    icon: KeyRound,
+    body: (
+      <>
+        Buat <strong className={strong}>password baru</strong> minimal 6 karakter dengan kombinasi huruf dan angka, dan kosongkan jika
+        tidak ingin menggantinya.
+      </>
+    )
+  },
+  {
+    icon: ShieldAlert,
+    warn: true,
+    body: (
+      <>
+        Akun <strong className={strong}>Backup Owner</strong> (<code className="font-mono">owner</code>) terkunci permanen demi
+        keamanan sistem.
+      </>
+    )
+  }
+];
 
 // ── Tombol simpan dengan efek bintang (sama dengan form transaksi) ──────────────────
 const SPARKLE_CSS = `
@@ -348,6 +406,14 @@ export default function AccountSettingsPage({ currentUser, onUserUpdated }) {
 
   const roleLabel = currentUser?.role || 'Karyawan';
   const displayName = currentUser?.name || currentUser?.username || '-';
+  const initials =
+    displayName
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((w) => w[0])
+      .join('')
+      .toUpperCase() || '?';
 
   return (
     <div className="space-y-3 sm:space-y-5">
@@ -384,10 +450,21 @@ export default function AccountSettingsPage({ currentUser, onUserUpdated }) {
         <div className="relative grid grid-cols-1 gap-4 sm:gap-6 xl:grid-cols-[minmax(0,1fr)_42rem] xl:items-stretch">
           {/* Kiri: judul halaman */}
           <div className="relative z-10 flex min-w-0 flex-col gap-4 sm:gap-6">
-            <div className="flex flex-1 flex-col justify-center">
-              <h1 className="text-2xl leading-[1.15] font-semibold tracking-tight sm:text-4xl lg:text-5xl xl:text-6xl">
-                Setting Akun
-              </h1>
+            <div className="flex flex-1 flex-col justify-center gap-3 sm:gap-4">
+              <span
+                aria-hidden="true"
+                className="grid h-12 w-12 place-items-center rounded-2xl border border-[var(--glass-border)] bg-[var(--glass-subtle)] text-lg font-semibold tracking-tight shadow-[var(--shadow-glass-card)] backdrop-blur-xl sm:h-14 sm:w-14 sm:text-xl"
+              >
+                {initials}
+              </span>
+              <div>
+                <h1 className="text-2xl leading-[1.15] font-semibold tracking-tight sm:text-4xl lg:text-5xl xl:text-6xl">
+                  Setting Akun
+                </h1>
+                <p className="mt-2 max-w-md text-xs leading-snug text-[color:var(--glass-text-soft)] sm:text-sm lg:text-base">
+                  Kelola identitas dan keamanan akun Anda.
+                </p>
+              </div>
             </div>
           </div>
 
@@ -445,8 +522,10 @@ export default function AccountSettingsPage({ currentUser, onUserUpdated }) {
                 className={`mt-auto flex items-center gap-1.5 pt-3 text-xs ${isBackupOwner ? 'font-medium text-[var(--text-inverse)]' : 'text-[color:var(--glass-text-soft)]'
                   }`}
               >
-                {isBackupOwner && (
-                  <span className="inline-block h-2 w-2 shrink-0 rounded-full bg-[var(--amber-400)]" aria-hidden="true" />
+                {isBackupOwner ? (
+                  <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                ) : (
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 )}
                 {isBackupOwner ? 'Tidak dapat diedit' : 'Dapat diperbarui'}
               </p>
@@ -477,8 +556,10 @@ export default function AccountSettingsPage({ currentUser, onUserUpdated }) {
           className="flex items-start gap-3 rounded-2xl border border-[var(--border-default)] bg-[var(--cash-out-light)] p-4 text-[var(--amber-700)]"
           style={reveal(1)}
         >
-          <Lock className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-          <div>
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[var(--surface-card)] shadow-sm">
+            <Lock className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <div className="min-w-0 self-center">
             <p className="text-sm font-semibold">Akun Backup Owner terkunci permanen</p>
             <p className="mt-0.5 text-xs sm:text-sm">
               Akun Backup Owner (<code className="font-mono">owner</code>) tidak dapat diedit sama
@@ -491,131 +572,136 @@ export default function AccountSettingsPage({ currentUser, onUserUpdated }) {
       {/* FORMULIR AKUN + TIPS KANAN */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3 lg:items-start">
         <section className="card lg:col-span-2" style={reveal(2)}>
-        <CardHeader
-          title="Data akun"
-          hint="Ubah nama lengkap, username, atau password akun Anda."
-          right={
-            <div className="hidden sm:block">
-              <SparkleSaveButton saved={saved} saving={submitting} locked={isBackupOwner} />
+          <CardHeader
+            title="Data akun"
+            hint="Ubah nama lengkap, username, atau password akun Anda."
+            right={
+              <div className="hidden sm:block">
+                <SparkleSaveButton saved={saved} saving={submitting} locked={isBackupOwner} />
+              </div>
+            }
+          />
+
+          <form id="account-form" onSubmit={handleSubmit} noValidate className="space-y-4 sm:space-y-5">
+            <div>
+              <SectionLabel icon={User}>Profil</SectionLabel>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field
+                  htmlFor="account-fullname"
+                  text="Nama lengkap"
+                  error={!!errors.name}
+                  errorText={errors.name}
+                  errorId="account-fullname-error"
+                >
+                  <input
+                    id="account-fullname"
+                    type="text"
+                    value={name}
+                    onChange={bind('name', setName)}
+                    disabled={isBackupOwner || submitting}
+                    placeholder="Masukkan nama lengkap"
+                    aria-invalid={!!errors.name}
+                    aria-describedby={errors.name ? 'account-fullname-error' : undefined}
+                    className={`${field} disabled:cursor-not-allowed disabled:opacity-60`}
+                  />
+                </Field>
+
+                <Field
+                  htmlFor="account-username"
+                  text="Username"
+                  hint="Minimal 3 karakter. Huruf kecil, angka, titik (.), garis bawah (_), atau strip (-)."
+                  error={!!errors.username}
+                  errorText={errors.username}
+                  errorId="account-username-error"
+                >
+                  <input
+                    id="account-username"
+                    type="text"
+                    value={username}
+                    onChange={bind('username', setUsername)}
+                    disabled={isBackupOwner || submitting}
+                    placeholder="contoh: kasir.pagi"
+                    autoComplete="username"
+                    aria-invalid={!!errors.username}
+                    aria-describedby={errors.username ? 'account-username-error' : undefined}
+                    className={`${field} disabled:cursor-not-allowed disabled:opacity-60`}
+                  />
+                </Field>
+              </div>
             </div>
-          }
-        />
 
-        <form id="account-form" onSubmit={handleSubmit} noValidate className="space-y-4 sm:space-y-5">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field
-              htmlFor="account-fullname"
-              text="Nama lengkap"
-              error={!!errors.name}
-              errorText={errors.name}
-              errorId="account-fullname-error"
-            >
-              <input
-                id="account-fullname"
-                type="text"
-                value={name}
-                onChange={bind('name', setName)}
-                disabled={isBackupOwner || submitting}
-                placeholder="Masukkan nama lengkap"
-                aria-invalid={!!errors.name}
-                aria-describedby={errors.name ? 'account-fullname-error' : undefined}
-                className={`${field} disabled:cursor-not-allowed disabled:opacity-60`}
-              />
-            </Field>
+            {(isBackupOwner || currentUser?.role === 'Pemilik') && (
+              <div>
+                <SectionLabel icon={Mail}>Notifikasi</SectionLabel>
+                <Field
+                  htmlFor="account-owner-email"
+                  text="Email notifikasi owner"
+                  hint="Notifikasi otomatis dikirim ke email ini setiap kali karyawan menutup sesi shift."
+                >
+                  <input
+                    id="account-owner-email"
+                    type="email"
+                    value="hamidizzudinalfitroh04@gmail.com"
+                    readOnly
+                    disabled
+                    className={`${field} disabled:cursor-not-allowed disabled:opacity-75`}
+                  />
+                </Field>
+              </div>
+            )}
 
-            <Field
-              htmlFor="account-username"
-              text="Username"
-              hint="Minimal 3 karakter. Huruf kecil, angka, titik (.), garis bawah (_), atau strip (-)."
-              error={!!errors.username}
-              errorText={errors.username}
-              errorId="account-username-error"
-            >
-              <input
-                id="account-username"
-                type="text"
-                value={username}
-                onChange={bind('username', setUsername)}
-                disabled={isBackupOwner || submitting}
-                placeholder="contoh: kasir.pagi"
-                autoComplete="username"
-                aria-invalid={!!errors.username}
-                aria-describedby={errors.username ? 'account-username-error' : undefined}
-                className={`${field} disabled:cursor-not-allowed disabled:opacity-60`}
-              />
-            </Field>
-          </div>
-
-          {(isBackupOwner || currentUser?.role === 'Pemilik') && (
-            <div className="border-t border-[var(--border-default)] pt-4 sm:pt-5">
+            <div>
+              <SectionLabel icon={KeyRound}>Keamanan</SectionLabel>
               <Field
-                htmlFor="account-owner-email"
-                text="Email notifikasi owner"
-                hint="Notifikasi otomatis dikirim ke email ini setiap kali karyawan menutup sesi shift."
+                htmlFor="account-password"
+                text="Password baru"
+                hint={isBackupOwner ? undefined : 'Minimal 6 karakter jika diisi.'}
+                error={!!errors.password}
+                errorText={errors.password}
+                errorId="account-password-error"
               >
-                <input
-                  id="account-owner-email"
-                  type="email"
-                  value="hamidizzudinalfitroh04@gmail.com"
-                  readOnly
-                  disabled
-                  className={`${field} disabled:cursor-not-allowed disabled:opacity-75`}
-                />
+                <div className="relative">
+                  <input
+                    id="account-password"
+                    type={showPassword ? 'text' : 'password'}
+                    value={password}
+                    onChange={bind('password', setPassword)}
+                    disabled={isBackupOwner || submitting}
+                    placeholder={
+                      isBackupOwner ? 'Terkunci' : 'Kosongkan jika tidak ingin mengubah password'
+                    }
+                    autoComplete="new-password"
+                    aria-invalid={!!errors.password}
+                    aria-describedby={errors.password ? 'account-password-error' : undefined}
+                    style={{ paddingRight: '2.75rem' }}
+                    className={`${field} disabled:cursor-not-allowed disabled:opacity-60`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    disabled={isBackupOwner || submitting}
+                    className={`group absolute right-2.5 top-1/2 z-10 -translate-y-1/2 cursor-pointer rounded-md p-1 text-[var(--text-muted)] transition-colors hover:text-[var(--text-main)] disabled:cursor-not-allowed disabled:opacity-45 ${focusRing}`}
+                    aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+                  >
+                    {showPassword ? (
+                      <EyeOff className={`h-4 w-4 ${ICON_HOVER}`} aria-hidden="true" />
+                    ) : (
+                      <Eye className={`h-4 w-4 ${ICON_HOVER}`} aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
               </Field>
             </div>
-          )}
 
-          <div className="border-t border-[var(--border-default)] pt-4 sm:pt-5">
-            <Field
-              htmlFor="account-password"
-              text="Password baru"
-              hint={isBackupOwner ? undefined : 'Minimal 6 karakter jika diisi.'}
-              error={!!errors.password}
-              errorText={errors.password}
-              errorId="account-password-error"
-            >
-              <div className="relative">
-                <input
-                  id="account-password"
-                  type={showPassword ? 'text' : 'password'}
-                  value={password}
-                  onChange={bind('password', setPassword)}
-                  disabled={isBackupOwner || submitting}
-                  placeholder={
-                    isBackupOwner ? 'Terkunci' : 'Kosongkan jika tidak ingin mengubah password'
-                  }
-                  autoComplete="new-password"
-                  aria-invalid={!!errors.password}
-                  aria-describedby={errors.password ? 'account-password-error' : undefined}
-                  style={{ paddingRight: '2.75rem' }}
-                  className={`${field} disabled:cursor-not-allowed disabled:opacity-60`}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  disabled={isBackupOwner || submitting}
-                  className={`group absolute right-2.5 top-1/2 z-10 -translate-y-1/2 cursor-pointer rounded-md p-1 text-[var(--text-muted)] transition-colors hover:text-[var(--text-main)] disabled:cursor-not-allowed disabled:opacity-45 ${focusRing}`}
-                  aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
-                >
-                  {showPassword ? (
-                    <EyeOff className={`h-4 w-4 ${ICON_HOVER}`} aria-hidden="true" />
-                  ) : (
-                    <Eye className={`h-4 w-4 ${ICON_HOVER}`} aria-hidden="true" />
-                  )}
-                </button>
-              </div>
-            </Field>
-          </div>
-
-          {/* Tombol simpan untuk layar kecil */}
-          <div className="sm:hidden">
-            <SparkleSaveButton saved={saved} saving={submitting} locked={isBackupOwner} block />
-          </div>
-        </form>
-      </section>
+            {/* Tombol simpan untuk layar kecil */}
+            <div className="sm:hidden">
+              <SparkleSaveButton saved={saved} saving={submitting} locked={isBackupOwner} block />
+            </div>
+          </form>
+        </section>
 
         {/* CARD KANAN: TIPS AKUN */}
-        <aside className="card lg:col-span-1" style={reveal(3)}>
+        <aside className="card lg:col-span-1 lg:sticky lg:top-4" style={reveal(3)}>
           <CardHeader
             title="Tips akun"
             hint="Panduan menjaga keamanan dan kenyamanan akun Anda."
@@ -625,31 +711,23 @@ export default function AccountSettingsPage({ currentUser, onUserUpdated }) {
               </span>
             }
           />
-          <ul className="space-y-3 text-xs leading-relaxed text-[var(--text-muted)] sm:text-sm">
-            <li className="flex items-start gap-2.5">
-              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent,var(--royal-700))]" />
-              <span>
-                Gunakan <strong className="font-medium text-[var(--text-main)]">nama lengkap</strong> yang jelas agar mudah dikenali di riwayat transaksi.
-              </span>
-            </li>
-            <li className="flex items-start gap-2.5">
-              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent,var(--royal-700))]" />
-              <span>
-                Pilih <strong className="font-medium text-[var(--text-main)]">username</strong> unik (huruf kecil, angka, titik, <code className="font-mono">_</code>, atau <code className="font-mono">-</code>) minimal 3 karakter.
-              </span>
-            </li>
-            <li className="flex items-start gap-2.5">
-              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent,var(--royal-700))]" />
-              <span>
-                Buat <strong className="font-medium text-[var(--text-main)]">password baru</strong> minimal 6 karakter dengan kombinasi huruf dan angka, dan kosongkan jika tidak ingin menggantinya.
-              </span>
-            </li>
-            <li className="flex items-start gap-2.5">
-              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" />
-              <span>
-                Akun <strong className="font-medium text-[var(--text-main)]">Backup Owner</strong> (<code className="font-mono">owner</code>) terkunci permanen demi keamanan sistem.
-              </span>
-            </li>
+          <ul className="space-y-2.5 text-xs leading-relaxed text-[var(--text-muted)] sm:text-sm">
+            {TIPS.map(({ icon: Icon, body, warn }, idx) => (
+              <li
+                key={idx}
+                className="group flex items-start gap-3 rounded-xl bg-[var(--surface-muted)] p-3 transition-colors duration-200 motion-reduce:transition-none"
+              >
+                <span
+                  className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg shadow-sm ${warn
+                    ? 'bg-[var(--cash-out-light)] text-[var(--amber-700)]'
+                    : 'bg-[var(--surface-card)] text-[var(--royal-600)]'
+                    }`}
+                >
+                  <Icon className={`h-4 w-4 ${ICON_HOVER}`} aria-hidden="true" />
+                </span>
+                <span className="min-w-0 pt-0.5">{body}</span>
+              </li>
+            ))}
           </ul>
         </aside>
       </div>

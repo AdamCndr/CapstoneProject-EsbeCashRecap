@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import { useState, useMemo, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { Bell, CheckCircle2, X } from 'lucide-react';
 import './App.css';
@@ -11,16 +11,18 @@ import Scrollbar from './components/Scrollbar';
 import TopLoadingBar from './components/TopLoadingBar';
 import LoginPage from './pages/LoginPage';
 import RelogPage from './pages/RelogPage';
-import DashboardPage from './pages/DashboardPage';
-import TransactionFormPage from './pages/TransactionFormPage';
-import OcrConfirmationPage from './pages/OcrConfirmationPage';
-import HistoryPage, { ExportModal } from './pages/HistoryPage';
-import UserManagementPage from './pages/UserManagementPage';
-import AccountSettingsPage from './pages/AccountSettingsPage';
-import CloseSessionPage from './pages/CloseSessionPage';
-import PairPage from './pages/PairPage';
-import CameraPage from './pages/CameraPage';
-import PairInfoPage from './pages/PairInfoPage';
+import { ExportModal } from './pages/HistoryPage';
+
+const DashboardPage = lazy(() => import('./pages/DashboardPage'));
+const TransactionFormPage = lazy(() => import('./pages/TransactionFormPage'));
+const OcrConfirmationPage = lazy(() => import('./pages/OcrConfirmationPage'));
+const HistoryPage = lazy(() => import('./pages/HistoryPage'));
+const UserManagementPage = lazy(() => import('./pages/UserManagementPage'));
+const AccountSettingsPage = lazy(() => import('./pages/AccountSettingsPage'));
+const CloseSessionPage = lazy(() => import('./pages/CloseSessionPage'));
+const PairPage = lazy(() => import('./pages/PairPage'));
+const CameraPage = lazy(() => import('./pages/CameraPage'));
+const PairInfoPage = lazy(() => import('./pages/PairInfoPage'));
 import { btnPrimary, card } from './lib/ui';
 import { usePolling } from './hooks/usePolling';
 import {
@@ -118,6 +120,7 @@ const getSavedPage = () => {
 };
 
 const SESSION_ACTIVE_KEY = 'esbe_session_active';
+const CLEAN_RELOAD_KEY = 'esbe_clean_reload';
 
 function getInitialAuthState() {
   try {
@@ -127,7 +130,9 @@ function getInitialAuthState() {
     if (!parsed) return { user: null, relogUser: null };
 
     const isTabSessionActive = sessionStorage.getItem(SESSION_ACTIVE_KEY) === 'true';
-    if (isTabSessionActive) {
+    const isCleanReload = sessionStorage.getItem(CLEAN_RELOAD_KEY) === '1';
+    sessionStorage.removeItem(CLEAN_RELOAD_KEY);
+    if (isTabSessionActive && isCleanReload) {
       if (!USE_MOCK && !getStoredToken()) {
         return { user: null, relogUser: null };
       }
@@ -153,6 +158,22 @@ function MainApp() {
   const [currentUser, setCurrentUser] = useState(initialAuth.user);
   const [relogUser, setRelogUser] = useState(initialAuth.relogUser);
 
+  // Tandai reload normal saat user masih login
+  useEffect(() => {
+    if (!currentUser) return;
+    const handlePageHide = () => {
+      try {
+        sessionStorage.setItem(CLEAN_RELOAD_KEY, '1');
+      } catch {
+        /* abaikan */
+      }
+    };
+    window.addEventListener('pagehide', handlePageHide);
+    return () => {
+      window.removeEventListener('pagehide', handlePageHide);
+    };
+  }, [currentUser]);
+
   // 2. Navigasi Halaman Aktif diturunkan dari URL saat sudah login
   const currentPage = currentUser
     ? (PATH_TO_PAGE[location.pathname] || getSavedPage())
@@ -166,9 +187,15 @@ function MainApp() {
     }
   }, [location.hash, location.pathname, navigate]);
 
-  // Sinkronkan URL dengan halaman aktif saat sudah login (hapus hash sisa seperti #masalah-solusi)
+  // Sinkronkan URL dengan halaman aktif (termasuk /login & /relog saat belum login)
   useEffect(() => {
-    if (!currentUser) return;
+    if (!currentUser) {
+      const authPath = relogUser ? '/relog' : '/login';
+      if (location.pathname !== authPath) {
+        navigate(authPath, { replace: true });
+      }
+      return;
+    }
     const pageFromPath = PATH_TO_PAGE[location.pathname];
     if (pageFromPath) {
       if (location.hash) {
@@ -177,7 +204,7 @@ function MainApp() {
       return;
     }
     navigate(PAGE_PATHS[currentPage] || '/dashboard', { replace: true });
-  }, [currentUser, currentPage, location.pathname, location.hash, navigate]);
+  }, [currentUser, relogUser, currentPage, location.pathname, location.hash, navigate]);
 
   // Simpan session pengguna ke localStorage & penanda tab aktif ke sessionStorage
   useEffect(() => {
@@ -484,6 +511,7 @@ function MainApp() {
     setStoredToken(null);
     setRelogUser(null);
     setCurrentUser(null);
+    setRelogUser(null);
     navigate('/', { replace: true });
     setSearchQuery('');
     setDashboardSummary(null);
@@ -1239,8 +1267,6 @@ function MainApp() {
         </AnimatedModal>
       )}
 
-      {/* LOGIN + SAMBUTAN: satu komponen, tetap mounted sampai cross-fade selesai.
-          Jangan pindahkan posisinya di JSX agar tidak ter-remount. */}
       {/* RELOG: tampil saat sesi sebelumnya tertutup mendadak tanpa logout */}
       {!currentUser && relogUser && (
         <RelogPage
@@ -1298,19 +1324,21 @@ function getCategoryFromCache(id) {
 
 export default function App() {
   return (
-    <Routes>
-      <Route path="/pair" element={<PairPage />} />
-      <Route
-        path="/kamera"
-        element={
-          <RequireCameraToken>
-            <CameraPage />
-          </RequireCameraToken>
-        }
-      />
-      <Route path="/pair-info" element={<PairInfoPage />} />
-      <Route path="/preview-kamera" element={<CameraPage previewMode />} />
-      <Route path="*" element={<MainApp />} />
-    </Routes>
+    <Suspense fallback={null}>
+      <Routes>
+        <Route path="/pair" element={<PairPage />} />
+        <Route
+          path="/kamera"
+          element={
+            <RequireCameraToken>
+              <CameraPage />
+            </RequireCameraToken>
+          }
+        />
+        <Route path="/pair-info" element={<PairInfoPage />} />
+        <Route path="/preview-kamera" element={<CameraPage previewMode />} />
+        <Route path="*" element={<MainApp />} />
+      </Routes>
+    </Suspense>
   );
 }
