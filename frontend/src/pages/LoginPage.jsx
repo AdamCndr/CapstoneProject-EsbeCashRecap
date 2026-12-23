@@ -452,13 +452,25 @@ export default function LoginPage({ onLoginSuccess, onReveal, onDone }) {
     }
   };
 
-  const handleConfirmShift = (e) => {
+  const handleConfirmShift = async (e) => {
     e.preventDefault();
-    if (!detectedUser) return;
+    if (!detectedUser || isSubmitting) return;
     const currentShift = getCurrentShiftWib();
     setActiveShift(currentShift);
-    startSessionRequest({ shift: currentShift }).catch(() => { });
-    startTransition({ ...detectedUser, shift: currentShift });
+    setError('');
+    setIsSubmitting(true);
+    try {
+      await startSessionRequest({ shift: currentShift });
+      startTransition({ ...detectedUser, shift: currentShift });
+    } catch (err) {
+      const msg =
+        err?.response?.data?.error?.message ||
+        err?.response?.data?.message ||
+        'Gagal memulai sesi shift. Silakan coba lagi.';
+      fail(msg);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleQuickFill = (u, p) => {

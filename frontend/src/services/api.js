@@ -283,7 +283,7 @@ export async function getAllTransactionsRequest(params = {}) {
 
   if (totalPages > 1) {
     const pages = [];
-    for (let p = 2; p <= Math.min(totalPages, 10); p += 1) {
+    for (let p = 2; p <= totalPages; p += 1) {
       pages.push(getTransactionsRequest({ page: p, limit: 100, ...params }));
     }
     const rest = await Promise.all(pages);

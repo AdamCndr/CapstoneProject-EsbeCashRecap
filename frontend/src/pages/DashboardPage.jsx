@@ -1300,7 +1300,6 @@ export default function DashboardPage({
   };
 
   const useBackendSummary = Boolean(
-    activeSession &&
     dashboardSummary &&
     selectedDate &&
     dashboardSummary.date === selectedDate &&

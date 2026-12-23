@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { AlertTriangle, ArrowLeft, Eye, EyeOff, Lock, ShieldCheck, User } from 'lucide-react';
 import { Notice } from '../lib/ui';
-import { loginRequest, setStoredToken, startSessionRequest } from '../services/api';
+import { loginRequest, mapRoleToUi, setStoredToken, startSessionRequest } from '../services/api';
 import GridSpinner from '../components/GridSpinner';
 
 const AFTERNOON_HOUR = 14;
@@ -59,7 +59,7 @@ export default function RelogPage({ relogUser, onRelogSuccess, onSwitchAccount }
       const { accessToken, user } = res.data;
       setStoredToken(accessToken);
 
-      const userRole = user.role === 'owner' ? 'Pemilik' : 'Karyawan';
+      const userRole = mapRoleToUi(user.role);
       const resolvedName = user.full_name || user.fullName || user.name || user.username;
       const userData = {
         id: user.id,
@@ -72,7 +72,7 @@ export default function RelogPage({ relogUser, onRelogSuccess, onSwitchAccount }
         onRelogSuccess({ ...userData, shift: null });
       } else {
         const currentShift = relogUser?.shift || getCurrentShiftWib();
-        startSessionRequest({ shift: currentShift }).catch(() => {});
+        await startSessionRequest({ shift: currentShift });
         onRelogSuccess({ ...userData, shift: currentShift });
       }
     } catch (err) {

@@ -593,6 +593,14 @@ class TransactionService {
         await client.query('ROLLBACK');
         throw new AuthorizationError('Anda tidak berhak mengubah transaksi milik pengguna lain');
       }
+
+      if (isEmployee && (payload.transaction_status !== undefined || payload.is_duplicate !== undefined)) {
+        await client.query('ROLLBACK');
+        throw new AuthorizationError(
+          'Hanya pemilik toko yang dapat mengubah status atau flag duplikat transaksi',
+          'FORBIDDEN',
+        );
+      }
       const setClauses = [];
       const setValues = [];
       let pIdx = 0;
@@ -659,6 +667,55 @@ class TransactionService {
         return oldRow;
       }
 
+      // Cek ulang duplikat jika amount/tanggal/jam/payment_method benar-benar berubah
+      const finalAmount = payload.amount !== undefined ? Number(payload.amount) : Number(oldRow.amount);
+      const oldDateStr = oldRow.transaction_date instanceof Date
+        ? oldRow.transaction_date.toISOString().slice(0, 10)
+        : String(oldRow.transaction_date || '').slice(0, 10);
+      const finalDate = payload.transaction_date !== undefined ? String(payload.transaction_date).slice(0, 10) : oldDateStr;
+      const oldTimeStr = String(oldRow.transaction_time || '').slice(0, 8);
+      const finalTime = payload.transaction_time !== undefined ? String(payload.transaction_time).slice(0, 8) : oldTimeStr;
+      const finalPaymentMethod = payload.payment_method !== undefined
+        ? String(payload.payment_method).toLowerCase()
+        : String(oldRow.payment_method || '').toLowerCase();
+
+      const keyFieldChanged =
+        (payload.amount !== undefined && finalAmount !== Number(oldRow.amount)) ||
+        (payload.transaction_date !== undefined && finalDate !== oldDateStr) ||
+        (payload.transaction_time !== undefined && finalTime !== oldTimeStr) ||
+        (payload.payment_method !== undefined && finalPaymentMethod !== String(oldRow.payment_method || '').toLowerCase());
+
+      let detectedDupMatches = [];
+      if (keyFieldChanged && finalPaymentMethod !== 'tunai') {
+        detectedDupMatches = await this._duplicateCheckService.findDuplicates({
+          transactionReference: oldRow.external_trx_id || null,
+          amount: finalAmount,
+          paymentMethod: finalPaymentMethod,
+          transactionDate: finalDate,
+          transactionTime: finalTime,
+          excludeTransactionId: transactionId,
+          excludeProofId: oldRow.payment_proof_id || null,
+          queryFn: (sql, params) => client.query(sql, params),
+        });
+
+        if (detectedDupMatches.length > 0) {
+          if (payload.is_duplicate === undefined) {
+            pIdx += 1;
+            setClauses.push(`is_duplicate = $${pIdx}`);
+            setValues.push(true);
+            oldValues.is_duplicate = oldRow.is_duplicate;
+            newValues.is_duplicate = true;
+          }
+          if (payload.transaction_status === undefined) {
+            pIdx += 1;
+            setClauses.push(`transaction_status = $${pIdx}`);
+            setValues.push('perlu_ditinjau');
+            oldValues.transaction_status = oldRow.transaction_status;
+            newValues.transaction_status = 'perlu_ditinjau';
+          }
+        }
+      }
+
       // update_at
       pIdx += 1;
       setClauses.push(`update_at = $${pIdx}`);
@@ -676,6 +733,13 @@ class TransactionService {
 
       const updateResult = await client.query(updateSql, setValues);
       const updated = this._normalizeRow(updateResult.rows[0]);
+
+      if (detectedDupMatches.length > 0) {
+        await this._insertDuplicateChecks(client, {
+          proofId: oldRow.payment_proof_id || null,
+          matches: detectedDupMatches,
+        });
+      }
 
       // Sinkronkan status tinjauan di tabel duplicate_checks bila owner menyetujui/menolak
       if (oldRow.payment_proof_id && (payload.transaction_status !== undefined || payload.is_duplicate !== undefined)) {

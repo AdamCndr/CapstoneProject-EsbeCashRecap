@@ -768,8 +768,10 @@ function MainApp() {
   const handleCloseSession = useCallback(async (recapPayload) => {
     try {
       await closeSessionRequest();
-    } catch {
-      // Abaikan bila sesi backend sudah tertutup sebelumnya
+    } catch (err) {
+      const msg = extractBackendErrorMessage(err, 'Gagal menutup sesi shift di server.');
+      alert(msg);
+      throw err;
     }
     setActiveSession(null);
     if (recapPayload) {
@@ -865,8 +867,8 @@ function MainApp() {
     }
 
     const activeList = selectedDate
-      ? transactions.filter((t) => t.date === selectedDate)
-      : transactions;
+      ? activeTransactions.filter((t) => t.date === selectedDate)
+      : activeTransactions;
     const masuk = activeList.filter((t) => t.type === 'pemasukan').reduce((s, x) => s + Number(x.amount || 0), 0);
     const keluar = activeList.filter((t) => t.type === 'pengeluaran').reduce((s, x) => s + Number(x.amount || 0), 0);
     return {
@@ -876,7 +878,7 @@ function MainApp() {
       masuk,
       keluar
     };
-  }, [transactions, selectedDate, dashboardSummary, recapSummary]);
+  }, [activeTransactions, selectedDate, dashboardSummary, recapSummary]);
 
   const navigateToPage = useCallback((page, opts) => {
     if (page === 'upload' && opts?.transactionId) {
@@ -987,7 +989,7 @@ function MainApp() {
               <Suspense fallback={null}>
               {displayPage === 'dashboard' && (
                 <DashboardPage
-                  transactions={activeTransactions}
+                  transactions={isOwner ? transactions : activeTransactions}
                   dashboardSummary={isOwner ? dashboardSummary : null}
                   activeSession={activeSession}
                   currentUser={currentUser}
@@ -1117,8 +1119,8 @@ function MainApp() {
         open={headerExportOpen}
         onClose={() => setHeaderExportOpen(false)}
         transactions={transactions}
-        viewRows={activeTransactions}
-        viewDetail="Transaksi aktif"
+        viewRows={isOwner ? transactions : activeTransactions}
+        viewDetail={isOwner ? 'Semua transaksi' : 'Transaksi aktif'}
         viewSlug="rekap-kas-esbe"
         defaultDay={selectedDate || new Date().toLocaleDateString('sv-SE')}
       />

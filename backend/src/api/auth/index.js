@@ -5,7 +5,7 @@ import { requireRole } from '../../core/authorize.js';
 import AuthService from '../../services/AuthService.js';
 import TokenManager from '../../tokenize/TokenManager.js';
 import AuthValidator from '../../validator/auth/index.js';
-import { createLoginRateLimiter } from '../../core/rateLimiter.js';
+import { createDbRateLimiter } from '../../core/rateLimiter.js';
 import config from '../../core/config.js';
 
 /**
@@ -16,9 +16,11 @@ export function createAuthRouter({
   service = new AuthService(),
   tokenManager = TokenManager,
   validator = AuthValidator,
-  loginRateLimiter = createLoginRateLimiter({
+  loginRateLimiter = createDbRateLimiter({
     windowMs: config.rateLimit.loginWindowMs,
     maxAttempts: config.rateLimit.loginMaxAttempts,
+    keyPrefix: 'login',
+    message: 'Terlalu banyak percobaan login. Silakan coba beberapa saat lagi.',
   }),
 } = {}) {
   const router = Router();

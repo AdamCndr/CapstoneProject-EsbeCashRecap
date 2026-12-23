@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
+import config from '../../core/config.js';
 import InvariantError from '../../exceptions/InvariantError.js';
 import PayloadTooLargeError from '../../exceptions/PayloadTooLargeError.js';
 import ProofExtractionService from '../../services/ProofExtractionService.js';
@@ -207,7 +208,7 @@ class TransactionsHandler {
         );
       }
 
-      if (mockScenario) {
+      if (mockScenario && config.server.env !== 'production') {
         const sha256Hash = crypto.createHash('sha256').update(buffer).digest('hex');
         const ext = path.extname(filename) || '.jpg';
         const proofMeta = {
