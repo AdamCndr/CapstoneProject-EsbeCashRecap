@@ -587,7 +587,6 @@ const EXPORT_COLUMNS = [
   { key: 'id', label: 'ID transaksi', get: (t) => t.id },
   { key: 'keterangan', label: 'Keterangan', get: (t) => t.title },
   { key: 'kategori', label: 'Kategori', get: (t) => t.category },
-  { key: 'referensi', label: 'Referensi', get: (t) => t.referenceId },
   { key: 'metode', label: 'Metode', get: (t) => methodLabel[t.paymentMethod || 'tunai'] || t.paymentMethod || '' },
   { key: 'jenis', label: 'Jenis', get: (t) => (t.type === 'pengeluaran' ? 'Pengeluaran' : 'Pemasukan') },
   {
@@ -595,8 +594,7 @@ const EXPORT_COLUMNS = [
     label: 'Nominal',
     get: (t, o) => Number(t.amount || 0) * (o.minus && t.type === 'pengeluaran' ? -1 : 1)
   },
-  { key: 'bukti', label: 'Bukti', get: (t) => (hasProofOf(t) ? 'Terlampir' : 'Tanpa nota') },
-  { key: 'tinjau', label: 'Perlu ditinjau', get: (t) => (t.isDuplicate ? 'Ya' : '') }
+  { key: 'bukti', label: 'Bukti', get: (t) => (hasProofOf(t) ? 'Terlampir' : 'Tanpa nota') }
 ];
 const COMPACT_COLUMNS = ['tanggal', 'jam', 'keterangan', 'metode', 'jenis', 'nominal'];
 
