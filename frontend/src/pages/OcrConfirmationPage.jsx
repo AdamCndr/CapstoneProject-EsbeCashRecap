@@ -38,6 +38,7 @@ import {
   Notice
 } from '../lib/ui';
 import { ico, todayISO } from '../lib/uiData';
+import { isTransactionOnDate } from '../lib/sessionFilters';
 
 // ── Animasi masuk halaman (sama dengan DashboardPage) ────────────────────────
 const EASE_OUT = 'cubic-bezier(0.22, 1, 0.36, 1)';
@@ -1480,7 +1481,7 @@ export default function OcrConfirmationPage({
       {(() => {
         const today = todayISO();
         const todayList = (transactions || [])
-          .filter((t) => t.date === today && (t.paymentMethod || 'tunai').toLowerCase() !== 'tunai')
+          .filter((t) => (t.paymentMethod || 'tunai').toLowerCase() !== 'tunai' && isTransactionOnDate(t, today))
           .sort((a, b) => {
             const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
             const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;

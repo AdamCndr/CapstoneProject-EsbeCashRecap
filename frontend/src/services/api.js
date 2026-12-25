@@ -251,6 +251,7 @@ export function mapBackendTransactionToUi(row, cachedProofUrl = '') {
     proofUrl,
     hasProof: Boolean(proofUrl || paymentProofId),
     status,
+    sessionClosed: Boolean(row.session_closed ?? row.sessionClosed),
     isDuplicate: Boolean(row.is_duplicate ?? row.isDuplicate) || status === 'perlu_ditinjau',
     createdByName: row.created_by_name || null,
     createdAt: row.created_at || row.createdAt || null,

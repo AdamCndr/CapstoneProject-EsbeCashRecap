@@ -13,6 +13,22 @@ function getTodayWibDateString() {
 }
 
 /**
+ * SQL condition excluding transactions from closed shift_sessions so the active
+ * dashboard resets to empty once a shift session ends (history remains in /recap).
+ */
+const OPEN_SESSION_TX_FILTER = `
+  NOT EXISTS (
+    SELECT 1
+    FROM shift_sessions ss
+    LEFT JOIN shift_types st_ss ON st_ss.shift_type_id = t.shift_type_id
+    WHERE ss.ended_at IS NOT NULL
+      AND LOWER(ss.shift) = LOWER(COALESCE(st_ss.shift_name, ''))
+      AND (t.created_at AT TIME ZONE 'UTC') >= ss.started_at
+      AND (t.created_at AT TIME ZONE 'UTC') <= ss.ended_at
+  )
+`;
+
+/**
  * Service ringkasan dashboard pemilik berbasis SQL SUM ... GROUP BY.
  * Menghitung hanya status = 'terkonfirmasi' (kecuali counter perlu_ditinjau).
  */
@@ -41,13 +57,14 @@ class DashboardService {
     // 1. Total hari ini (SQL SUM)
     const todaySql = `
       SELECT
-        COALESCE(SUM(CASE WHEN transaction_type = 'pemasukan' THEN amount ELSE 0 END), 0) AS pemasukan,
-        COALESCE(SUM(CASE WHEN transaction_type = 'pengeluaran' THEN amount ELSE 0 END), 0) AS pengeluaran,
-        COALESCE(SUM(CASE WHEN transaction_type = 'pemasukan' THEN amount ELSE -amount END), 0) AS total,
+        COALESCE(SUM(CASE WHEN t.transaction_type = 'pemasukan' THEN t.amount ELSE 0 END), 0) AS pemasukan,
+        COALESCE(SUM(CASE WHEN t.transaction_type = 'pengeluaran' THEN t.amount ELSE 0 END), 0) AS pengeluaran,
+        COALESCE(SUM(CASE WHEN t.transaction_type = 'pemasukan' THEN t.amount ELSE -t.amount END), 0) AS total,
         COUNT(*) AS transaction_count
-      FROM transaction
-      WHERE transaction_status = 'terkonfirmasi'
-        AND transaction_date = $1::date
+      FROM transaction t
+      WHERE t.transaction_status = 'terkonfirmasi'
+        AND t.transaction_date = $1::date
+        AND ${OPEN_SESSION_TX_FILTER}
     `;
 
     // 2. Per shift hari ini (LEFT JOIN shift_types + SQL SUM GROUP BY)
@@ -63,6 +80,7 @@ class DashboardService {
         ON t.shift_type_id = st.shift_type_id
         AND t.transaction_status = 'terkonfirmasi'
         AND t.transaction_date = $1::date
+        AND ${OPEN_SESSION_TX_FILTER}
       GROUP BY st.shift_type_id, st.shift_name
       ORDER BY st.shift_type_id ASC
     `;
@@ -80,6 +98,7 @@ class DashboardService {
         ON t.payment_method_id = pm.payment_method_id
         AND t.transaction_status = 'terkonfirmasi'
         AND t.transaction_date = $1::date
+        AND ${OPEN_SESSION_TX_FILTER}
       GROUP BY pm.payment_method_id, pm.method_code
       ORDER BY pm.payment_method_id ASC
     `;

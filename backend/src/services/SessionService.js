@@ -223,10 +223,11 @@ class SessionService {
            COUNT(*)::int AS transaction_count
          FROM transaction t
          LEFT JOIN shift_types st ON st.shift_type_id = t.shift_type_id
-         WHERE t.transaction_date = $1::date
-           AND LOWER(COALESCE(st.shift_name, '')) = $2
+         WHERE LOWER(COALESCE(st.shift_name, '')) = $1
+           AND (t.created_at AT TIME ZONE 'UTC') >= $2
+           AND (t.created_at AT TIME ZONE 'UTC') <= COALESCE($3::timestamptz, NOW())
            AND t.transaction_status = 'terkonfirmasi'`,
-        [normalized.trx_date, normalized.shift],
+        [normalized.shift, normalized.started_at, normalized.ended_at],
       );
 
       const recapRow = recapRes.rows[0] || {};
@@ -381,10 +382,11 @@ class SessionService {
            COUNT(*)::int AS transaction_count
          FROM transaction t
          LEFT JOIN shift_types st ON st.shift_type_id = t.shift_type_id
-         WHERE t.transaction_date = $1::date
-           AND LOWER(COALESCE(st.shift_name, '')) = $2
+         WHERE LOWER(COALESCE(st.shift_name, '')) = $1
+           AND (t.created_at AT TIME ZONE 'UTC') >= $2
+           AND (t.created_at AT TIME ZONE 'UTC') <= COALESCE($3::timestamptz, NOW())
            AND t.transaction_status = 'terkonfirmasi'`,
-        [normalized.trx_date, normalized.shift],
+        [normalized.shift, normalized.started_at, normalized.ended_at],
       );
 
       const recapRow = recapRes.rows[0] || {};

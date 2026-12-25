@@ -208,6 +208,7 @@ const HERO_CARD_ORBS = [
 export default function UserManagementPage({ currentUser }) {
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState('semua');
 
@@ -355,16 +356,30 @@ export default function UserManagementPage({ currentUser }) {
 
   useEffect(() => () => clearTimeout(notifyTimer.current), []);
 
-  // Ambil list user saat mount (setState hanya di callback async, bukan di badan effect)
+  // Ambil list user saat mount (dengan 1x retry otomatis bila koneksi sementara lambat)
   useEffect(() => {
     let active = true;
-    userService
-      .getAllUsers()
+    const fetchWithRetry = async () => {
+      try {
+        return await userService.getAllUsers();
+      } catch {
+        await new Promise((r) => setTimeout(r, 800));
+        return userService.getAllUsers();
+      }
+    };
+    fetchWithRetry()
       .then((data) => {
-        if (active) setUsers(data);
+        if (active) {
+          setUsers(Array.isArray(data) ? data : []);
+          setLoadError('');
+        }
       })
-      .catch(() => {
-        if (active) showNotify('error', 'Gagal memuat daftar pengguna');
+      .catch((err) => {
+        if (active) {
+          const msg = err?.message || 'Gagal memuat daftar pengguna dari server backend.';
+          setLoadError(msg);
+          showNotify('error', msg);
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -374,14 +389,17 @@ export default function UserManagementPage({ currentUser }) {
     };
   }, [showNotify]);
 
-  // Dipakai setelah mutasi agar tabel langsung segar
+  // Dipakai setelah mutasi atau tombol Muat ulang agar tabel langsung segar
   const loadUsers = async () => {
     setLoading(true);
+    setLoadError('');
     try {
       const data = await userService.getAllUsers();
-      setUsers(data);
-    } catch {
-      showNotify('error', 'Gagal memuat daftar pengguna');
+      setUsers(Array.isArray(data) ? data : []);
+    } catch (err) {
+      const msg = err?.message || 'Gagal memuat daftar pengguna dari server backend.';
+      setLoadError(msg);
+      showNotify('error', msg);
     } finally {
       setLoading(false);
     }
@@ -456,7 +474,10 @@ export default function UserManagementPage({ currentUser }) {
     const q = searchQuery.toLowerCase().trim();
     const rows = users.filter((u) => {
       const matchRole = roleFilter === 'semua' || u.role === roleFilter;
-      const matchSearch = !q || u.username.toLowerCase().includes(q) || u.name.toLowerCase().includes(q);
+      const matchSearch =
+        !q ||
+        String(u.username || '').toLowerCase().includes(q) ||
+        String(u.name || '').toLowerCase().includes(q);
       return matchRole && matchSearch;
     });
     if (!sort.key) return rows;
@@ -758,6 +779,17 @@ export default function UserManagementPage({ currentUser }) {
 
         {loading ? (
           <TableSkeleton rows={5} cols={4} />
+        ) : loadError ? (
+          <Notice kind="error">
+            <span className="min-w-0 flex-1">{loadError}</span>
+            <button
+              type="button"
+              onClick={loadUsers}
+              className="shrink-0 cursor-pointer rounded-lg border border-current/25 px-3 py-1 text-xs font-semibold hover:bg-black/5"
+            >
+              Muat ulang
+            </button>
+          </Notice>
         ) : filteredUsers.length === 0 ? (
           <EmptyNote>Tidak ada akun yang cocok dengan pencarian atau filter.</EmptyNote>
         ) : (

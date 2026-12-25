@@ -51,6 +51,10 @@ class TransactionService {
       copy.amount = Number(copy.amount);
     }
 
+    if (copy.session_closed !== undefined) {
+      copy.session_closed = Boolean(copy.session_closed);
+    }
+
     return copy;
   }
 
@@ -487,7 +491,15 @@ class TransactionService {
         st.shift_name,
         pm.method_code AS payment_method,
         c.name AS category_name,
-        u.fullname AS created_by_name
+        u.fullname AS created_by_name,
+        EXISTS (
+          SELECT 1
+          FROM shift_sessions ss
+          WHERE ss.ended_at IS NOT NULL
+            AND LOWER(ss.shift) = LOWER(COALESCE(st.shift_name, ''))
+            AND (t.created_at AT TIME ZONE 'UTC') >= ss.started_at
+            AND (t.created_at AT TIME ZONE 'UTC') <= ss.ended_at
+        ) AS session_closed
       FROM transaction t
       LEFT JOIN shift_types st ON t.shift_type_id = st.shift_type_id
       LEFT JOIN payment_methods pm ON t.payment_method_id = pm.payment_method_id

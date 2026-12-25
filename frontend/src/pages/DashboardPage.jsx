@@ -32,6 +32,7 @@ import OrbField, { OrbStyle } from '../components/ui/HeroOrbs';
 import { useOrbParallax, useOrbPulse } from '../hooks/useOrbEffects';
 import { useSmoothResize } from '../hooks/useSmoothResize';
 import AnimatedModal from '../components/ui/AnimatedModal';
+import { isTransactionOnDate } from '../lib/sessionFilters';
 
 // ── Animasi masuk halaman (selaras dengan Header: EASE_OUT + stagger) ─────────
 const EASE_OUT = 'cubic-bezier(0.22, 1, 0.36, 1)';
@@ -1187,7 +1188,7 @@ export default function DashboardPage({
 
   // Transaksi pada tanggal terpilih
   const onDate = useMemo(() => {
-    return transactions.filter((t) => !selectedDate || t.date === selectedDate);
+    return transactions.filter((t) => isTransactionOnDate(t, selectedDate));
   }, [transactions, selectedDate]);
 
   // Transaksi terfilter shift

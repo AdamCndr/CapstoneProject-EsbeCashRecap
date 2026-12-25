@@ -24,6 +24,7 @@ const PairPage = lazy(() => import('./pages/PairPage'));
 const CameraPage = lazy(() => import('./pages/CameraPage'));
 const PairInfoPage = lazy(() => import('./pages/PairInfoPage'));
 import { btnPrimary, card } from './lib/ui';
+import { isTransactionOnDate } from './lib/sessionFilters';
 import { usePolling } from './hooks/usePolling';
 import {
   USE_MOCK,
@@ -276,7 +277,7 @@ function MainApp() {
   }, [currentUser, navigatePage]);
 
   usePolling(pollGlobalCaptures, 2000, {
-    enabled: Boolean(!USE_MOCK && currentUser && getStoredToken()),
+    enabled: Boolean(!USE_MOCK && currentUser && currentUser.role !== 'Pemilik' && getStoredToken()),
     immediate: true,
   });
 
@@ -465,7 +466,7 @@ function MainApp() {
     ]);
   }, [loadTransactions, loadDashboardSummary, loadActiveSession, loadOwnerNotifications]);
 
-  usePolling(pollRealtimeDashboard, 3000, {
+  usePolling(pollRealtimeDashboard, 5000, {
     enabled: Boolean(currentUser && (USE_MOCK || getStoredToken())),
     immediate: true,
   });
@@ -822,7 +823,7 @@ function MainApp() {
   }, [closedSessionFolders]);
 
   const activeTransactions = useMemo(
-    () => transactions.filter((t) => !closedTxIds.has(t.id)),
+    () => transactions.filter((t) => !t.sessionClosed && !closedTxIds.has(t.id)),
     [transactions, closedTxIds],
   );
 
@@ -867,7 +868,7 @@ function MainApp() {
     }
 
     const activeList = selectedDate
-      ? activeTransactions.filter((t) => t.date === selectedDate)
+      ? activeTransactions.filter((t) => isTransactionOnDate(t, selectedDate))
       : activeTransactions;
     const masuk = activeList.filter((t) => t.type === 'pemasukan').reduce((s, x) => s + Number(x.amount || 0), 0);
     const keluar = activeList.filter((t) => t.type === 'pengeluaran').reduce((s, x) => s + Number(x.amount || 0), 0);
@@ -989,7 +990,7 @@ function MainApp() {
               <Suspense fallback={null}>
               {displayPage === 'dashboard' && (
                 <DashboardPage
-                  transactions={isOwner ? transactions : activeTransactions}
+                  transactions={activeTransactions}
                   dashboardSummary={isOwner ? dashboardSummary : null}
                   activeSession={activeSession}
                   currentUser={currentUser}

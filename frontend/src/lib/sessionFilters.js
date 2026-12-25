@@ -1,13 +1,26 @@
 import { todayISO } from './uiData';
 
+/** Check whether a transaction belongs to targetDate by transaction date or save date. */
+export function isTransactionOnDate(t, targetDate) {
+    if (!targetDate) return true;
+    if (String(t?.date || '') === targetDate) return true;
+    if (t?.createdAt) {
+        const created = new Date(t.createdAt);
+        if (!Number.isNaN(created.getTime()) && created.toLocaleDateString('sv-SE') === targetDate) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /** Filter transaksi untuk sesi aktif (fallback shift bila sesi belum ada). */
 export function filterTransactionsForSession(transactions, activeSession, fallbackShift = null) {
     if (!Array.isArray(transactions) || transactions.length === 0) return [];
+    const today = todayISO();
     if (!activeSession) {
         if (!fallbackShift) return [];
-        const today = todayISO();
         return transactions.filter(
-            (t) => t.date === today && String(t.shift || '').toLowerCase() === String(fallbackShift).toLowerCase(),
+            (t) => isTransactionOnDate(t, today) && String(t.shift || '').toLowerCase() === String(fallbackShift).toLowerCase(),
         );
     }
 
@@ -23,6 +36,6 @@ export function filterTransactionsForSession(transactions, activeSession, fallba
         const trxShift = String(t.shift || '').toLowerCase();
         if (sessionShift && trxShift !== sessionShift) return false;
 
-        return String(t.date || '') === todayISO();
+        return isTransactionOnDate(t, today);
     });
 }
