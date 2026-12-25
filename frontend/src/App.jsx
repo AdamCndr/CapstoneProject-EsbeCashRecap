@@ -1036,6 +1036,7 @@ function MainApp() {
                 <HistoryPage
                   transactions={transactions}
                   userRole={currentUser.role}
+                  userName={currentUser.fullName || currentUser.name || ''}
                   closedSessionFolders={closedSessionFolders}
                   onDeleteTransaction={handleDeleteTransaction}
                   onApproveTransaction={handleApproveTransaction}

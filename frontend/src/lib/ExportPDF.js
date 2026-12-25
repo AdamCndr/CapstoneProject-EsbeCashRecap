@@ -352,7 +352,6 @@ export function buildPdfHtml(
   <section class="hero${totals ? '' : ' solo'}">
     ${orbsHtml(orbSeed)}
     <div class="hero-top">
-      ${orbsHtml(orbSeed)}
       <img class="hero-logo" src="${esc(logoUrl)}" alt="Esbe" />
       <div class="hero-title">Laporan Pendapatan</div>
     </div>

@@ -1205,6 +1205,7 @@ const HERO_CARD_ORBS = [
 export default function HistoryPage({
   transactions,
   userRole = 'Pemilik',
+  userName = '',
   closedSessionFolders = [],
 }) {
   const [openFolderId, setOpenFolderId] = useState(null);
@@ -1850,7 +1851,7 @@ export default function HistoryPage({
                                         title: `rekap-${folder.date}-${shiftSlug}`,
                                         heading: 'Rekap tutup sesi',
                                         scopeLabel: `${folder.date} · ${shiftLabel}`,
-                                        employee: folder.cashierName || folder.employeeName || user?.fullName || user?.name || '',
+                                        employee: folder.cashierName || folder.employeeName || userName || '',
                                         shiftLabel
                                       });
                                     }}
