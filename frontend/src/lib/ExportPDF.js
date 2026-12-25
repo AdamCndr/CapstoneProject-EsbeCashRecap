@@ -359,7 +359,7 @@ export function buildPdfHtml(
     <div class="hero-main">
       <div>
         <h1>${esc(stamp.date)}</h1>
-        <p class="hero-sub">${esc(employee || '-')}<span>· ${esc(shiftLabel || '-')}</span></p>
+        ${[employee, shiftLabel].filter(Boolean).length ? `<p class="hero-sub">${[employee, shiftLabel].filter(Boolean).map(esc).join(' · ')}</p>` : scopeLabel ? `<p class="hero-sub">${esc(scopeLabel)}</p>` : ''}
       </div>
     </div>${statsHtml}
   </section>

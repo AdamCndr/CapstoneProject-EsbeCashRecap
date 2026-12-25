@@ -1849,7 +1849,9 @@ export default function HistoryPage({
                                         totals: true,
                                         title: `rekap-${folder.date}-${shiftSlug}`,
                                         heading: 'Rekap tutup sesi',
-                                        scopeLabel: `${folder.date} · ${shiftLabel}`
+                                        scopeLabel: `${folder.date} · ${shiftLabel}`,
+                                        employee: folder.cashierName || folder.employeeName || user?.fullName || user?.name || '',
+                                        shiftLabel
                                       });
                                     }}
                                   />

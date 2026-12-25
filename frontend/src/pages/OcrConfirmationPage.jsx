@@ -24,6 +24,7 @@ import {
   X
 } from 'lucide-react';
 import PairPhonePanel from '../components/PairPhonePanel';
+import { getPairingStatus } from '../services/pairingApi';
 import { formatRupiah } from '../data/mockData';
 import { useTiltSurface } from '../hooks/useTiltSurface';
 import { useMouseGlow } from '../hooks/useMouseGlow';
@@ -821,6 +822,23 @@ export default function OcrConfirmationPage({
   const [proofError, setProofError] = useState('');
   const proofInputId = useId();
   const pairOpen = pairDialog === 'open';
+
+  useEffect(() => {
+    if (!isShiftActive || pairDialog !== 'idle') return;
+    let cancelled = false;
+    getPairingStatus()
+      .then((res) => {
+        if (cancelled) return;
+        const data = res?.data ?? res;
+        setPairConnected(Boolean(data?.device));
+      })
+      .catch(() => {
+        // Biarkan status tetap false jika gagal memeriksa pairing awal
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isShiftActive, pairDialog]);
 
   const handleProofChange = async (event) => {
     const file = event.target.files?.[0];
