@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ChevronUp,
+  ChevronDown,
   AlertTriangle,
   ArrowDownLeft,
   ArrowUpRight,
@@ -15,17 +17,252 @@ import {
 import { formatRupiah } from '../data/mockData';
 import { reveal as makeReveal, usePageReveal } from '../lib/motion';
 import TxSearch from '../components/ui/TxSearch';
+import { AnimatedModal, Input } from '../components/ui';
 import EmptyNote from '../components/ui/EmptyNote';
 import OrbField, { OrbStyle } from '../components/ui/HeroOrbs';
 import { useOrbParallax, useOrbPulse } from '../hooks/useOrbEffects';
 import {
-  btnPrimary,
   card,
   Notice,
   ShiftTag,
 } from '../lib/ui';
 import { ico, methodIcon, methodLabel, todayISO } from '../lib/uiData';
 import { filterTransactionsForSession } from '../lib/sessionFilters';
+
+// ── Textbox dengan kursor kustom & glow (dipakai di modal stok materai) ──
+const prefersReducedMotion = () =>
+  typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+const CARET_DELAY_MS = 150; // jeda kursor setelah klik
+const CARET_FADE_MS = 200; // lama kursor memudar masuk
+
+const COPY_STYLES = [
+  'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing', 'fontKerning',
+  'fontFeatureSettings', 'fontVariantNumeric', 'textTransform',
+];
+// Tambahan untuk textarea agar pembungkusan barisnya sama persis.
+const BOX_STYLES = [
+  'boxSizing', 'lineHeight', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
+  'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth', 'borderStyle',
+  'textIndent', 'wordSpacing', 'tabSize',
+];
+
+// Kursor kustom: meluncur halus, memanjang & berpendar tiap ketikan, berkedip saat diam.
+// Harus diletakkan tepat setelah <input>/<textarea>, di dalam pembungkus "relative" yang sama.
+function TypingCaret({ value, type = 'text' }) {
+  const ref = useRef(null);
+  const previous = useRef(value);
+  const refresh = useRef(null);
+
+  useEffect(() => {
+    const caret = ref.current;
+    const input = caret?.previousElementSibling;
+    if (!input || !caret.animate || prefersReducedMotion()) return;
+    const isArea = input.tagName === 'TEXTAREA';
+    const isPassword = type === 'password';
+
+    // Elemen bayangan untuk mengukur posisi teks sebelum kursor.
+    const probe = document.createElement(isPassword ? 'input' : isArea ? 'div' : 'span');
+    const marker = document.createElement('span');
+    if (isPassword) {
+      probe.type = 'password';
+      probe.tabIndex = -1;
+      probe.autocomplete = 'off';
+      Object.assign(probe.style, { width: '0', minWidth: '0', padding: '0', border: '0' });
+    }
+    probe.setAttribute('aria-hidden', 'true');
+    Object.assign(probe.style, {
+      position: 'absolute', left: '0', top: '0', visibility: 'hidden', pointerEvents: 'none',
+      whiteSpace: isArea ? 'pre-wrap' : 'pre', overflowWrap: isArea ? 'break-word' : 'normal',
+    });
+    input.parentElement.appendChild(probe);
+
+    let frame;
+    let blink;
+    let entrance;
+
+    const place = () => {
+      const { selectionStart: start, selectionEnd: end } = input;
+      const visible = document.activeElement === input && start !== null && start === end;
+      caret.style.display = visible ? 'block' : 'none';
+      if (!visible) return;
+
+      const style = getComputedStyle(input);
+      COPY_STYLES.forEach((key) => { probe.style[key] = style[key]; });
+      const border = parseFloat(style.borderLeftWidth);
+      const height = parseFloat(style.fontSize) * 1.2;
+      const before = input.value.slice(0, start);
+      let x;
+      let y;
+
+      if (isArea) {
+        BOX_STYLES.forEach((key) => { probe.style[key] = style[key]; });
+        // lebar isi mengikuti textarea (scrollbar ikut dikurangi)
+        probe.style.width = `${input.offsetWidth - (input.offsetWidth - input.clientWidth - border - parseFloat(style.borderRightWidth))}px`;
+        probe.textContent = before;
+        marker.textContent = '\u200b';
+        probe.appendChild(marker);
+        const lineHeight = parseFloat(style.lineHeight) || height;
+        x = border + marker.offsetLeft;
+        y = parseFloat(style.borderTopWidth) + marker.offsetTop - input.scrollTop
+          + (marker.offsetHeight - height) / 2;
+        // sembunyikan jika barisnya tergulung keluar area
+        if (y < 0 || y + height > input.offsetHeight + lineHeight / 4) caret.style.display = 'none';
+      } else {
+        if (isPassword) probe.value = before;
+        else probe.textContent = before;
+        const textWidth = !before ? 0 : isPassword ? probe.scrollWidth : probe.offsetWidth;
+        const min = parseFloat(style.paddingLeft);
+        // jangan pakai clientLeft/clientWidth: pada <input>, Chromium ikut memasukkan padding
+        const max = input.offsetWidth - border - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight);
+        // rata kanan: teks mulai dari (tepi kanan - lebar seluruh teks)
+        let shift = 0;
+        if (style.textAlign === 'right' || style.textAlign === 'end') {
+          probe.textContent = input.value;
+          shift = Math.max(max - min - probe.offsetWidth, 0);
+        }
+        x = border + Math.min(Math.max(min + shift + textWidth - input.scrollLeft, min), max);
+        y = (input.offsetHeight - height) / 2;
+      }
+
+      caret.style.height = `${height}px`;
+      caret.style.transform = `translate(${input.offsetLeft + x}px, ${input.offsetTop + y}px)`;
+    };
+
+    const update = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        place();
+        blink?.cancel();
+        blink = caret.firstElementChild.animate(
+          [{ opacity: 1 }, { opacity: 1, offset: 0.45 }, { opacity: 0.1, offset: 0.75 }, { opacity: 1 }],
+          { duration: 1100, iterations: Infinity, easing: 'ease-in-out' }
+        );
+      });
+    };
+    refresh.current = update;
+
+    // Saat baru difokus, kursor menunggu animasi klik sebentar lalu memudar masuk.
+    const fadeIn = () => {
+      entrance?.cancel();
+      entrance = caret.animate([{ opacity: 0 }, { opacity: 1 }], {
+        duration: CARET_FADE_MS, delay: CARET_DELAY_MS, easing: 'ease-out', fill: 'backwards',
+      });
+    };
+    // Kalau pengguna langsung mengetik, kursor tampil tanpa menunggu.
+    const showNow = () => entrance?.cancel();
+
+    const events = ['input', 'keyup', 'click', 'select', 'focus', 'blur', 'scroll'];
+    input.style.caretColor = 'transparent';
+    input.addEventListener('focus', fadeIn);
+    input.addEventListener('input', showNow);
+    events.forEach((name) => input.addEventListener(name, update));
+    document.addEventListener('selectionchange', update);
+    window.addEventListener('resize', update);
+    document.fonts?.ready.then(update);
+    update();
+
+    return () => {
+      refresh.current = null;
+      cancelAnimationFrame(frame);
+      blink?.cancel();
+      entrance?.cancel();
+      probe.remove();
+      input.style.caretColor = '';
+      caret.style.display = 'none';
+      input.removeEventListener('focus', fadeIn);
+      input.removeEventListener('input', showNow);
+      events.forEach((name) => input.removeEventListener(name, update));
+      document.removeEventListener('selectionchange', update);
+      window.removeEventListener('resize', update);
+    };
+  }, [type]);
+
+  useEffect(() => {
+    if (previous.current === value) return;
+    previous.current = value;
+    if (prefersReducedMotion()) return;
+    refresh.current?.(); // nilai bisa berubah dari luar (format angka, tombol nominal cepat)
+    ref.current?.firstElementChild?.animate?.(
+      [
+        { transform: 'scaleY(1)' },
+        { transform: 'scaleY(1.3)', offset: 0.35 },
+        { transform: 'scaleY(1)' },
+      ],
+      { duration: 240, easing: 'ease-out' }
+    );
+  }, [value]);
+
+  return (
+    <span
+      ref={ref}
+      aria-hidden="true"
+      className="pointer-events-none absolute left-0 top-0 hidden w-px transition-transform duration-100 ease-out"
+    >
+      <span className="block h-full w-full rounded-full bg-[var(--royal-500)]" />
+    </span>
+  );
+}
+
+const GLOW_CSS = `
+.glow-pill{position:relative;isolation:isolate;border-radius:var(--pr,.75rem)}
+@property --gr{syntax:'<length>';inherits:false;initial-value:150px}
+.glow-pill::before,.glow-pill::after{content:'';position:absolute;inset:0;pointer-events:none;border-radius:inherit;opacity:0;transition:opacity 220ms ease}
+.glow-pill::before{z-index:-1;background:radial-gradient(90px circle at var(--gx,50%) var(--gy,50%),color-mix(in srgb,var(--royal-500) 55%,transparent),transparent 70%);filter:blur(7px)}
+.glow-pill::after{--gr:150px;z-index:2;padding:1px;transition:opacity 220ms ease,padding 300ms ease,--gr 1200ms cubic-bezier(.3,.7,.3,1);background:radial-gradient(var(--gr) circle at var(--gx,50%) var(--gy,50%),var(--royal-500) calc(var(--gr)*.4),color-mix(in srgb,var(--royal-400) 45%,transparent) calc(var(--gr)*.62),transparent calc(var(--gr)*.8));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);mask-composite:exclude}
+.glow-pill:hover::before{opacity:.55}
+.glow-pill:hover::after{opacity:1}
+.glow-pill.glow-press:active::after,.glow-pill.is-active::after{opacity:1;--gr:calc(var(--gd,3000px)*2.6)}
+.glow-pill.is-active::after{padding:2px}
+.glow-field:focus-within::after,.glow-field:has(button[aria-haspopup][aria-expanded="true"])::after{opacity:1;--gr:calc(var(--gd,3000px)*2.6);padding:2px}
+.glow-field :is(input,textarea,select):not([type=hidden]):focus,.glow-field button[aria-haspopup][aria-expanded="true"],.glow-field button[aria-haspopup]:focus{border:1px solid transparent!important;box-shadow:none!important;outline:none!important}
+.glow-pill :is(input,textarea,select):not([type=hidden]){display:block}
+@media (max-width:639px){.glow-pill :is(input,textarea):not([type=hidden]):not(#amount){font-size:13px}}
+@supports (-webkit-touch-callout:none){@media (max-width:639px){.glow-pill :is(input,textarea):not([type=hidden]):not(#amount){font-size:16px}}}
+.glow-pill :is(input,textarea,select):not([type=hidden]),.glow-pill button[aria-haspopup]{background-color:var(--surface-card)!important;border-radius:var(--pr,.75rem)!important}
+.glow-pill :is(input,textarea,select):not([type=hidden]):not(:focus),.glow-pill button[aria-haspopup]:not([aria-expanded="true"]):not(:focus){border:1px solid var(--border-default)!important;box-shadow:none!important}
+.glow-pill button[aria-haspopup]:hover:not(:active){transform:none!important;translate:none!important}
+@media (hover:none){.glow-pill::before,.glow-pill:not(.is-active):not(.glow-press:active):not(.glow-field:focus-within)::after{display:none}}
+@media (prefers-reduced-motion:reduce){.glow-pill::before,.glow-pill::after{transition:none}}
+.glow-pill.glow-sm::before{background:radial-gradient(36px circle at var(--gx,50%) var(--gy,50%),color-mix(in srgb,var(--royal-500) 55%,transparent),transparent 70%)}
+.glow-pill.glow-sm::after{--gr:60px}
+.glow-pill.glow-sm.glow-field:focus-within::after{--gr:calc(var(--gd,300px)*2.6)}
+`;
+
+function trackGlow(e) {
+  const el = e.currentTarget;
+  // Saat sudah aktif/fokus, titik pusat dikunci di titik klik supaya stroke penuh tidak bergeser mengikuti kursor.
+  if (el.matches('.glow-field:focus-within, .is-active')) return;
+  const r = el.getBoundingClientRect();
+  el.style.setProperty('--gx', `${e.clientX - r.left}px`);
+  el.style.setProperty('--gy', `${e.clientY - r.top}px`);
+}
+
+// Klik: simpan titik klik + jarak ke sudut terjauh, supaya glow mengembang sampai menutup SELURUH keliling pill (full stroke).
+function pressGlow(e) {
+  const el = e.currentTarget;
+  const r = el.getBoundingClientRect();
+  const x = e.clientX - r.left;
+  const y = e.clientY - r.top;
+  el.style.setProperty('--gx', `${x}px`);
+  el.style.setProperty('--gy', `${y}px`);
+  el.style.setProperty('--gd', `${Math.hypot(Math.max(x, r.width - x), Math.max(y, r.height - y))}px`);
+}
+
+// Pembungkus pill mandiri (dipakai chip). Field memakai mekanisme yang sama.
+function GlowField({ radius = '0.75rem', className = '', children }) {
+  return (
+    <div
+      className={`glow-pill glow-field ${className}`}
+      style={{ '--pr': radius }}
+      onMouseMove={trackGlow}
+      onPointerDown={pressGlow}
+    >
+      <style>{GLOW_CSS}</style>
+      {children}
+    </div>
+  );
+}
 
 const glassCard =
   'rounded-2xl bg-[var(--glass-subtle)] border border-[var(--glass-border)] backdrop-blur-xl shadow-[var(--shadow-glass-card)] p-3 sm:p-4';
@@ -93,6 +330,8 @@ export default function CloseSessionPage({
 
   const MATERAI_FULL_STOCK = 50;
   const MATERAI_PRICE = 12000;
+  const stepMaterai = (step) =>
+    setMateraiStock((v) => String(Math.max(0, Math.min(MATERAI_FULL_STOCK, (Number(v) || 0) + step))));
   const hasMateraiInput = String(materaiStock).trim() !== '';
   const remainingMaterai = hasMateraiInput
     ? Math.max(0, Math.min(MATERAI_FULL_STOCK, Number(String(materaiStock).replace(/\D/g, '') || 0)))
@@ -410,25 +649,19 @@ export default function CloseSessionPage({
       </section>
 
       {/* MODAL KONFIRMASI TUTUP SESI */}
-      {confirmOpen && (
-        <div
-          className="modal-backdrop-smooth fixed inset-0 z-50 flex items-center justify-center bg-transparent p-4 backdrop-blur-[2px]"
-          onClick={() => setConfirmOpen(false)}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="close-session-modal-title"
-        >
-          <div
-            className={`${card} modal-panel-smooth w-full max-w-lg max-h-[90vh] overflow-y-auto space-y-4 p-5 sm:p-6`}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-start gap-3">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--royal-50)] text-[var(--royal-600)]">
+      <AnimatedModal
+        open={confirmOpen}
+        onClose={() => setConfirmOpen(false)}
+        ariaLabelledBy="close-session-modal-title"
+        panelClassName={`${card} flex w-full max-w-2xl max-h-[90vh] flex-col overflow-hidden !p-0`}
+      >
+            <div className="flex items-center justify-between gap-3 border-b border-[var(--border-default)] px-5 py-4 sm:px-6">
+              <div className="flex min-w-0 items-center gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[var(--royal-50)] text-[var(--royal-600)]">
                   <Lock className="h-5 w-5" aria-hidden="true" />
                 </span>
                 <div>
-                  <h2 id="close-session-modal-title" className="text-lg font-semibold text-[var(--text-main)]">
+                  <h2 id="close-session-modal-title" className="text-base font-semibold leading-6 text-[var(--text-main)]">
                     Konfirmasi Tutup Sesi
                   </h2>
                   <p className="mt-0.5 text-xs text-[var(--text-muted)]">
@@ -439,147 +672,191 @@ export default function CloseSessionPage({
               <button
                 type="button"
                 onClick={() => setConfirmOpen(false)}
-                className="rounded-lg p-1 text-[var(--text-muted)] hover:bg-[var(--surface-muted)]"
+                className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-muted)]"
                 aria-label="Tutup dialog"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            {/* Info Shift & Operator */}
-            <div className="grid grid-cols-2 gap-2.5 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-muted)] p-3 text-xs">
-              <div>
-                <span className="block text-[var(--text-muted)]">Shift</span>
-                <span className="mt-0.5 block font-semibold capitalize text-[var(--text-main)]">
-                  Shift {effectiveShift === 'siang' ? 'Siang' : 'Pagi'}
-                </span>
-              </div>
-              <div>
-                <span className="block text-[var(--text-muted)]">Nama Operator</span>
-                <span className="mt-0.5 block truncate font-semibold text-[var(--text-main)]">
-                  {currentUser?.name || currentUser?.full_name || currentUser?.username || 'Karyawan'}
-                </span>
-              </div>
-            </div>
-
-            {/* Ringkasan Pemasukan, Pengeluaran, Kas Bersih */}
-            <div className="grid grid-cols-3 gap-2.5 text-xs">
-              <div className="rounded-xl border border-[var(--border-default)] bg-[var(--cash-in-light)] p-2.5">
-                <span className="block text-[11px] text-[var(--cash-in)]">Total Pemasukan</span>
-                <span className="mt-1 block font-bold tabular-nums text-[var(--text-main)]">{formatRupiah(stats.masuk)}</span>
-              </div>
-              <div className="rounded-xl border border-[var(--border-default)] bg-[var(--cash-out-light)] p-2.5">
-                <span className="block text-[11px] text-[var(--cash-out)]">Total Pengeluaran</span>
-                <span className="mt-1 block font-bold tabular-nums text-[var(--text-main)]">{formatRupiah(stats.keluar)}</span>
-              </div>
-              <div className="rounded-xl border border-[var(--border-default)] bg-[var(--royal-50)] p-2.5">
-                <span className="block text-[11px] text-[var(--royal-700)]">Kas Bersih</span>
-                <span className="mt-1 block font-bold tabular-nums text-[var(--text-main)]">{formatRupiah(stats.bersih)}</span>
-              </div>
-            </div>
-
-            {/* Daftar Semua Transaksi Hari Ini */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-[var(--text-main)]">Semua Transaksi Sesi Ini</span>
-                <span className="text-[var(--text-muted)]">{stats.count} transaksi</span>
-              </div>
-              <div className="max-h-36 overflow-y-auto rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] divide-y divide-[var(--border-default)] text-xs">
-                {sessionTransactions.length === 0 ? (
-                  <p className="py-4 text-center text-[var(--text-muted)]">Belum ada transaksi.</p>
-                ) : (
-                  sessionTransactions.map((trx) => {
-                    const isExp = trx.type === 'pengeluaran';
-                    return (
-                      <div key={trx.id} className="flex items-center justify-between gap-2 px-3 py-2">
-                        <div className="min-w-0">
-                          <p className="truncate font-medium text-[var(--text-main)]">
-                            {isExp ? (trx.notes || 'Pengeluaran') : (trx.title || trx.category || '-')}
-                          </p>
-                          <p className="text-[11px] text-[var(--text-muted)]">
-                            {trx.time || '-'} · {methodLabel[String(trx.paymentMethod || 'tunai').toLowerCase()] || 'Tunai'}
-                          </p>
-                        </div>
-                        <span className={`shrink-0 font-semibold tabular-nums ${isExp ? 'text-[var(--cash-out)]' : 'text-[var(--cash-in)]'}`}>
-                          {isExp ? '−' : '+'} {formatRupiah(trx.amount)}
-                        </span>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </div>
-
-            {/* Stok Materai */}
-            <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--surface-muted)] p-3.5 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
+            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-5 sm:px-6">
+              {/* Info Shift & Operator */}
+              <div className="grid grid-cols-2 gap-2.5 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-muted)] p-3 text-xs">
                 <div>
-                  <label htmlFor="materai-stock-input" className="block text-xs font-semibold text-[var(--text-main)]">
-                    Stok Materai Tersisa (pcs)
-                  </label>
-                  <p className="text-[11px] text-[var(--text-muted)]">
-                    Stok utuh {MATERAI_FULL_STOCK} pcs · Harga {formatRupiah(MATERAI_PRICE)}/pcs
-                  </p>
+                  <span className="block text-[var(--text-muted)]">Shift</span>
+                  <span className="mt-0.5 block font-semibold capitalize text-[var(--text-main)]">
+                    Shift {effectiveShift === 'siang' ? 'Siang' : 'Pagi'}
+                  </span>
                 </div>
-                <input
-                  id="materai-stock-input"
-                  type="number"
-                  min="0"
-                  max={MATERAI_FULL_STOCK}
-                  inputMode="numeric"
-                  value={materaiStock}
-                  onChange={(e) => setMateraiStock(e.target.value)}
-                  className="h-10 w-24 rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] px-3 text-right text-sm font-semibold tabular-nums text-[var(--text-main)] outline-none focus:border-[color:var(--royal-500)]"
-                />
+                <div>
+                  <span className="block text-[var(--text-muted)]">Nama Operator</span>
+                  <span className="mt-0.5 block truncate font-semibold text-[var(--text-main)]">
+                    {currentUser?.name || currentUser?.full_name || currentUser?.username || 'Karyawan'}
+                  </span>
+                </div>
               </div>
-              <div className="flex items-center justify-between border-t border-[var(--border-default)] pt-2 text-xs">
-                <span className="text-[var(--text-muted)]">
-                  Terjual <b className="text-[var(--text-main)]">{soldMaterai} pcs</b> × {formatRupiah(MATERAI_PRICE)}
-                </span>
-                <span className="text-sm font-bold tabular-nums text-[var(--royal-700)]">
-                  Uang Materai: {formatRupiah(materaiCash)}
-                </span>
+
+              {/* Ringkasan Pemasukan, Pengeluaran, Kas Bersih */}
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                {[
+                  ['Total Pemasukan', stats.masuk, ArrowDownLeft, 'bg-[var(--cash-in-light)] text-[var(--cash-in)]'],
+                  ['Total Pengeluaran', stats.keluar, ArrowUpRight, 'bg-[var(--cash-out-light)] text-[var(--cash-out)]'],
+                  ['Kas Bersih', stats.bersih, Wallet, 'bg-[var(--royal-50)] text-[var(--royal-700)]'],
+                ].map(([name, amount, Icon, tone]) => (
+                  <div key={name} className="rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)] p-3 shadow-[var(--shadow-royal-card)]">
+                    <div className="flex items-center gap-2">
+                      <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${tone}`}>
+                        <Icon className="h-4 w-4" aria-hidden="true" />
+                      </span>
+                      <span className="text-[11px] text-[var(--text-muted)]">{name}</span>
+                    </div>
+                    <span className="mt-2 block text-base font-bold tabular-nums text-[var(--text-main)]">{formatRupiah(amount)}</span>
+                  </div>
+                ))}
               </div>
+
+              {/* Daftar Semua Transaksi Hari Ini */}
+              <div className="space-y-2 border-t border-[var(--border-default)] pt-5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-sm font-semibold text-[var(--text-main)]">Semua Transaksi Sesi Ini</span>
+                  <span className="text-[var(--text-muted)]">{stats.count} transaksi</span>
+                </div>
+                <div className="max-h-36 overflow-y-auto rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] divide-y divide-[var(--border-default)] text-xs">
+                  {sessionTransactions.length === 0 ? (
+                    <p className="py-4 text-center text-[var(--text-muted)]">Belum ada transaksi.</p>
+                  ) : (
+                    sessionTransactions.map((trx) => {
+                      const isExp = trx.type === 'pengeluaran';
+                      return (
+                        <div key={trx.id} className="flex items-center justify-between gap-2 px-3 py-2">
+                          <div className="min-w-0">
+                            <p className="truncate font-medium text-[var(--text-main)]">
+                              {isExp ? (trx.notes || 'Pengeluaran') : (trx.title || trx.category || '-')}
+                            </p>
+                            <p className="text-[11px] text-[var(--text-muted)]">
+                              {trx.time || '-'} · {methodLabel[String(trx.paymentMethod || 'tunai').toLowerCase()] || 'Tunai'}
+                            </p>
+                          </div>
+                          <span className={`shrink-0 font-semibold tabular-nums ${isExp ? 'text-[var(--cash-out)]' : 'text-[var(--cash-in)]'}`}>
+                            {isExp ? '−' : '+'} {formatRupiah(trx.amount)}
+                          </span>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+
+              {/* Stok Materai */}
+              <div className="space-y-3 border-t border-[var(--border-default)] pt-5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <label htmlFor="materai-stock-input" className="block text-xs font-semibold text-[var(--text-main)]">
+                      Stok Materai Tersisa (pcs)
+                    </label>
+                    <p className="text-[11px] text-[var(--text-muted)]">
+                      Stok utuh {MATERAI_FULL_STOCK} pcs · Harga {formatRupiah(MATERAI_PRICE)}/pcs
+                    </p>
+                  </div>
+                  <GlowField className="glow-sm w-24 shrink-0">
+                    <Input
+                      id="materai-stock-input"
+                      type="text"
+                      spellCheck={false}
+                      autoComplete="off"
+                      inputMode="numeric"
+                      value={materaiStock}
+                      onChange={(e) => setMateraiStock(e.target.value.replace(/\D/g, ''))}
+                      onKeyDown={(e) => {
+                        if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+                        e.preventDefault();
+                        stepMaterai(e.key === 'ArrowUp' ? 1 : -1);
+                      }}
+                      className="h-10 w-full rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] pr-8 pl-3 text-right text-sm font-semibold tabular-nums text-[var(--text-main)] outline-none focus:border-[color:var(--royal-500)]"
+                    />
+                    <TypingCaret value={materaiStock} />
+                    <div className="absolute inset-y-1 right-1 z-[3] flex w-6 flex-col">
+                      {[[1, ChevronUp, 'Tambah stok'], [-1, ChevronDown, 'Kurangi stok']].map(([step, Arrow, name]) => {
+                        // di batas (50 atau 0) tombol mengecil & memudar, posisinya tetap
+                        const hidden = step > 0 ? Number(materaiStock) >= MATERAI_FULL_STOCK : materaiStock !== '' && Number(materaiStock) <= 0;
+                        return (
+                          <button
+                            key={step}
+                            type="button"
+                            aria-label={name}
+                            disabled={hidden}
+                            onClick={() => stepMaterai(step)}
+                            className={`flex min-h-0 flex-1 cursor-pointer items-center justify-center rounded-md text-[var(--text-muted)] transition-all duration-300 hover:bg-[var(--royal-50)] hover:text-[var(--royal-600)] active:scale-90 motion-reduce:transition-none ${hidden ? 'pointer-events-none scale-50 opacity-0' : 'scale-100 opacity-100'}`}
+                          >
+                            <Arrow className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </GlowField>
+                </div>
+                <div className="flex items-center justify-between border-t border-[var(--border-default)] pt-2 text-xs">
+                  <span className="text-[var(--text-muted)]">
+                    Terjual <b className="text-[var(--text-main)]">{soldMaterai} pcs</b> × {formatRupiah(MATERAI_PRICE)}
+                  </span>
+                  <span className="text-sm font-bold tabular-nums text-[var(--royal-700)]">
+                    Uang Materai: {formatRupiah(materaiCash)}
+                  </span>
+                </div>
+              </div>
+
             </div>
 
-            <div className="flex flex-col gap-2 pt-1">
-              <button
-                type="button"
-                onClick={handleCloseAndGoHistory}
-                disabled={submitting}
-                className={`${btnPrimary} w-full justify-center`}
-              >
-                <Lock {...ico} />
-                {submitting ? 'Menutup sesi...' : 'Tutup sesi & lihat riwayat'}
-              </button>
+            <div className="flex flex-col gap-3 border-t border-[var(--border-default)] bg-[var(--surface-muted)] px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+              <div className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--text-muted)]">
+                <span className="rounded-lg border border-[var(--border-default)] bg-[var(--surface-card)] px-2 py-1">{stats.count} transaksi</span>
+                <span className="rounded-lg border border-[var(--border-default)] bg-[var(--surface-card)] px-2 py-1">{soldMaterai} materai terjual</span>
+              </div>
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmOpen(false)}
+                  className="h-10 cursor-pointer rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] px-4 text-sm font-medium text-[var(--text-main)] transition-colors hover:bg-[var(--surface-muted)]"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCloseAndGoHistory}
+                  disabled={submitting}
+                  className="group relative inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-lg bg-[var(--royal-600)] px-5 text-sm font-semibold text-[var(--text-inverse)] shadow-[0_10px_20px_-12px_var(--royal-600)] outline-none transition-all duration-200 hover:-translate-y-px hover:shadow-[0_14px_24px_-12px_var(--royal-600)] active:translate-y-0 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[color:var(--royal-300)] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none disabled:hover:translate-y-0 motion-reduce:transition-none max-sm:flex-1"
+                >
+                  <Lock
+                    className="h-4 w-4 transition-transform duration-300 group-hover:translate-y-0.5 motion-reduce:transition-none"
+                    aria-hidden="true"
+                  />
+                  {submitting ? 'Menutup sesi...' : 'Tutup sesi'}
+                </button>
+              </div>
             </div>
-          </div>
-        </div>
-      )}
-      {previewProofUrl && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Pratinjau bukti transaksi"
+      </AnimatedModal>
+      <AnimatedModal
+        open={Boolean(previewProofUrl)}
+        onClose={() => setPreviewProofUrl('')}
+        ariaLabel="Pratinjau bukti transaksi"
+        panelClassName="relative flex items-center justify-center bg-transparent !shadow-none"
+      >
+        <button
+          type="button"
           onClick={() => setPreviewProofUrl('')}
-          className="modal-backdrop-smooth fixed inset-0 z-50 flex items-center justify-center bg-transparent p-4 backdrop-blur-[2px]"
+          aria-label="Tutup pratinjau"
+          className="fixed top-4 right-4 flex h-10 w-10 cursor-pointer items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
         >
-          <button
-            type="button"
-            onClick={() => setPreviewProofUrl('')}
-            aria-label="Tutup pratinjau"
-            className="absolute top-4 right-4 flex h-10 w-10 cursor-pointer items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
-          >
-            <X className="h-5 w-5" aria-hidden="true" />
-          </button>
+          <X className="h-5 w-5" aria-hidden="true" />
+        </button>
+        {previewProofUrl && (
           <img
             src={previewProofUrl}
             alt="Bukti transaksi"
-            onClick={(e) => e.stopPropagation()}
             className="max-h-[88vh] max-w-[92vw] rounded-2xl bg-[var(--surface-card)] object-contain shadow-2xl"
           />
-        </div>
-      )}
+        )}
+      </AnimatedModal>
     </div>
   );
 }

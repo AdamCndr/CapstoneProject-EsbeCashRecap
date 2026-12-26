@@ -1,25 +1,33 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Download, FileSpreadsheet, FileText } from 'lucide-react';
+import { EASE_MORPH, prefersReducedMotion } from '../../lib/motion';
 
 // Tombol ekspor yang "membuka" jadi dua pilihan (CSV | PDF) di tempat yang sama.
 //   Desktop : hover (atau fokus keyboard) -> tombol memanjang jadi segmented control.
-//   Mobile  : tap tombol -> memanjang; tap di luar / pilih salah satu -> menutup.
+//   Sentuh  : CSV | PDF langsung tampil.
 // Animasi: lebar dianimasikan lewat grid-template-columns (0fr <-> 1fr) sehingga tidak perlu
 // mengukur lebar konten; label "Ekspor" menyusut sementara pilihan tumbuh pada waktu yang sama.
 
-const EASE_OUT = 'cubic-bezier(0.22, 1, 0.36, 1)';
-const EASE_MORPH = 'cubic-bezier(0.32, 0.72, 0, 1)'; // sama dengan --ease-toggle
 const WIDTH_MS = 460;
 const CLOSE_DELAY_MS = 140; // jeda sebelum menutup saat kursor keluar, mencegah berkedip
-
-const prefersReducedMotion = () =>
-    typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 const focusInset =
     'outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[color:var(--royal-500)]';
 
 export default function ExportMenu({ onCsv, onPdf, label = 'Ekspor', ariaLabel = 'Pilih format unduhan', className = '' }) {
-    const [open, setOpen] = useState(false);
+    const [hoverOpen, setOpen] = useState(false);
+    // Tampilan mobile (max-sm): CSV | PDF | ikon unduh langsung tampil statis.
+    const [isMobile, setIsMobile] = useState(() =>
+        typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 639px)').matches
+    );
+    useEffect(() => {
+        const mq = window.matchMedia?.('(max-width: 639px)');
+        if (!mq) return undefined;
+        const onChange = (e) => setIsMobile(e.matches);
+        mq.addEventListener('change', onChange);
+        return () => mq.removeEventListener('change', onChange);
+    }, []);
+    const open = isMobile || hoverOpen;
     const rootRef = useRef(null);
     const triggerRef = useRef(null);
     const closeTimer = useRef(0);
@@ -37,13 +45,13 @@ export default function ExportMenu({ onCsv, onPdf, label = 'Ekspor', ariaLabel =
 
     // Tap / klik di luar menutup.
     useEffect(() => {
-        if (!open) return undefined;
+        if (!hoverOpen) return undefined;
         const onDown = (e) => {
             if (!rootRef.current?.contains(e.target)) close();
         };
         document.addEventListener('pointerdown', onDown);
         return () => document.removeEventListener('pointerdown', onDown);
-    }, [open, close]);
+    }, [hoverOpen, close]);
 
     // Hover hanya berlaku untuk mouse; sentuhan memakai tap.
     const onPointerEnter = (e) => {
@@ -89,16 +97,18 @@ export default function ExportMenu({ onCsv, onPdf, label = 'Ekspor', ariaLabel =
         gridTemplateColumns: opened ? '1fr' : '0fr',
         transition: `grid-template-columns ${dur} ${EASE_MORPH}`
     });
-    // Item pilihan masuk berurutan (stagger) saat membuka, serentak saat menutup.
-    const itemStyle = (i) => ({
-        opacity: open ? 1 : 0,
-        transform: open ? 'none' : 'translateX(-6px)',
-        transition: noMotion
-            ? 'none'
-            : `opacity ${open ? 260 : 140}ms ease ${open ? 40 + i * 55 : 0}ms, transform 420ms ${EASE_OUT} ${open ? 40 + i * 55 : 0}ms, background-color 150ms ease`
-    });
+    // order 0 = paling dekat ikon (PDF): masuk paling dulu, keluar paling akhir.
+    const itemStyle = (order) => {
+        const delay = open ? 40 + order * 70 : (1 - order) * 60;
+        return {
+            opacity: open ? 1 : 0,
+            transition: noMotion
+                ? 'none'
+                : `opacity ${open ? 260 : 160}ms ease ${delay}ms, background-color 150ms ease`
+        };
+    };
 
-    const optionCls = `inline-flex items-center gap-1.5 whitespace-nowrap px-2.5 text-xs font-medium text-[var(--royal-600)] transition-colors hover:bg-[var(--royal-50)] active:bg-[var(--royal-100)] max-sm:px-3 ${focusInset}`;
+    const optionCls = `inline-flex items-center gap-1.5 whitespace-nowrap px-3.5 text-xs font-medium text-[var(--royal-600)] transition-colors hover:bg-[var(--royal-50)] active:bg-[var(--royal-100)] max-sm:px-4 ${focusInset}`;
 
     return (
         <div
@@ -112,7 +122,7 @@ export default function ExportMenu({ onCsv, onPdf, label = 'Ekspor', ariaLabel =
             }}
             onKeyDown={onKeyDown}
             onBlur={onBlur}
-            className={`relative inline-flex h-7 items-stretch overflow-hidden rounded-lg border bg-[var(--surface-card)] max-sm:h-8 ${className}`}
+            className={`relative ml-auto inline-flex h-9 items-stretch overflow-hidden rounded-lg border bg-[var(--surface-card)] max-sm:h-10 ${className}`}
             style={{
                 borderColor: open ? 'var(--royal-300)' : 'var(--royal-200)',
                 boxShadow: open
@@ -121,39 +131,17 @@ export default function ExportMenu({ onCsv, onPdf, label = 'Ekspor', ariaLabel =
                 transition: noMotion ? 'none' : `border-color 240ms ease, box-shadow 320ms ease`
             }}
         >
-            {/* Tombol utama: ikon tetap, label menyusut saat pilihan muncul */}
-            <button
-                ref={triggerRef}
-                type="button"
-                aria-expanded={open}
-                aria-controls={panelId}
-                onClick={onTriggerClick}
-                className={`inline-flex cursor-pointer items-center pl-2.5 pr-2.5 text-xs font-medium text-[var(--royal-600)] transition-colors hover:bg-[var(--royal-50)] max-sm:pl-3 ${focusInset}`}
-                style={{ paddingRight: open ? '0.5rem' : '0.625rem', transition: noMotion ? 'none' : `padding ${dur} ${EASE_MORPH}, background-color 150ms ease` }}
-            >
-                <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span style={grid(!open)}>
-                    <span
-                        className="min-w-0 overflow-hidden whitespace-nowrap"
-                        style={{ opacity: open ? 0 : 1, transition: noMotion ? 'none' : `opacity ${open ? 140 : 260}ms ease ${open ? 0 : 160}ms` }}
-                    >
-                        <span className="pl-1.5">{label}</span>
-                    </span>
-                </span>
-            </button>
-
             {/* Pilihan CSV | PDF */}
             <div id={panelId} style={grid(open)} aria-hidden={!open}>
-                <div className="flex min-w-0 items-stretch overflow-hidden">
-                    <span aria-hidden="true" className="my-1.5 w-px shrink-0 bg-[var(--royal-100)]" />
+                <div className="flex min-w-0 items-stretch justify-end overflow-hidden">
                     <button
                         type="button"
                         tabIndex={open ? 0 : -1}
                         onClick={pick(onCsv)}
                         className={optionCls}
-                        style={itemStyle(0)}
+                        style={itemStyle(1)}
                     >
-                        <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
+                        <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
                         CSV
                     </button>
                     <span aria-hidden="true" className="my-1.5 w-px shrink-0 bg-[var(--royal-100)]" />
@@ -162,13 +150,27 @@ export default function ExportMenu({ onCsv, onPdf, label = 'Ekspor', ariaLabel =
                         tabIndex={open ? 0 : -1}
                         onClick={pick(onPdf)}
                         className={optionCls}
-                        style={itemStyle(1)}
+                        style={itemStyle(0)}
                     >
-                        <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                        <FileText className="h-4 w-4" aria-hidden="true" />
                         PDF
                     </button>
+                    <span aria-hidden="true" className="my-1.5 w-px shrink-0 bg-[var(--royal-100)]" />
                 </div>
             </div>
+
+            <button
+                ref={triggerRef}
+                type="button"
+                aria-label={label}
+                title={open ? undefined : label}
+                aria-expanded={open}
+                aria-controls={panelId}
+                onClick={onTriggerClick}
+                className={`inline-flex w-10 shrink-0 cursor-pointer items-center justify-center text-[var(--royal-600)] transition-colors hover:bg-[var(--royal-50)] ${focusInset}`}
+            >
+                <Download className="h-4 w-4" aria-hidden="true" />
+            </button>
         </div>
     );
 }

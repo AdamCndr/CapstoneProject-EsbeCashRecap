@@ -50,3 +50,6 @@ export function usePageReveal() {
 
   return { ready, settled, reveal: reveal(ready, settled), grow: grow(ready, settled) };
 }
+
+export const SPRING_TOGGLE = 'cubic-bezier(0.34, 1.35, 0.64, 1)';
+export const EASE_MORPH = 'cubic-bezier(0.32, 0.72, 0, 1)';

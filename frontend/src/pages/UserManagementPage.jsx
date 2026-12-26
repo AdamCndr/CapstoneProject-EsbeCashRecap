@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { TableSkeleton } from '../components/Skeleton';
-import { createPortal } from 'react-dom';
 import {
   ArrowDown,
   ArrowUp,
@@ -27,6 +26,8 @@ import { useOrbParallax, useOrbPulse } from '../hooks/useOrbEffects';
 import { useSmoothResize } from '../hooks/useSmoothResize';
 import EmptyNote from '../components/ui/EmptyNote';
 import TxSearch from '../components/ui/TxSearch';
+import { AnimatedModal, Input } from '../components/ui';
+import { SPRING_TOGGLE } from '../lib/motion';
 import {
   btnGhost,
   btnPrimary,
@@ -232,12 +233,6 @@ export default function UserManagementPage({ currentUser }) {
   const nameRef = useRef(null);
   const titleId = useId();
   const closeTimer = useRef(null);
-  const [modalShown, setModalShown] = useState(false);
-  const [modalTarget, setModalTarget] = useState(isAddModalOpen);
-  if (modalTarget !== isAddModalOpen) {
-    setModalTarget(isAddModalOpen);
-    setModalShown(false);
-  }
 
   // Animasi masuk: dua frame agar keadaan tersembunyi sempat ter-paint sebelum transisi
   const [ready, setReady] = useState(prefersReducedMotion);
@@ -331,22 +326,8 @@ export default function UserManagementPage({ currentUser }) {
   };
 
   const closeAddModal = useCallback(() => {
-    setModalShown(false);
-    clearTimeout(closeTimer.current);
-    closeTimer.current = setTimeout(() => setIsAddModalOpen(false), prefersReducedMotion() ? 0 : 200);
+    setIsAddModalOpen(false);
   }, []);
-  useEffect(() => () => clearTimeout(closeTimer.current), []);
-  useEffect(() => {
-    if (!isAddModalOpen || modalShown) return undefined;
-    let id2;
-    const id1 = requestAnimationFrame(() => {
-      id2 = requestAnimationFrame(() => setModalShown(true));
-    });
-    return () => {
-      cancelAnimationFrame(id1);
-      cancelAnimationFrame(id2);
-    };
-  }, [isAddModalOpen, modalShown]);
 
   const showNotify = useCallback((type, message) => {
     setNotification({ type, message });
@@ -743,7 +724,7 @@ export default function UserManagementPage({ currentUser }) {
             className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc((100%-0.5rem)/3)] rounded-lg bg-[var(--surface-card)] shadow-[var(--shadow-royal-card)]"
             style={{
               transform: `translateX(${Math.max(0, ROLE_FILTERS.findIndex(([v]) => v === roleFilter)) * 100}%)`,
-              transition: noMotion ? 'none' : `transform 320ms ${EASE_OUT}`
+              transition: noMotion ? 'none' : `transform 420ms ${SPRING_TOGGLE}`
             }}
           />
           {ROLE_FILTERS.map(([val, text, short]) => {
@@ -1078,29 +1059,15 @@ export default function UserManagementPage({ currentUser }) {
       </section>
 
       {/* Modal Tambah / Edit Akun */}
-      {isAddModalOpen &&
-        createPortal(
-          <div
-            className="modal-backdrop-smooth fixed inset-0 z-50 flex items-center justify-center bg-transparent p-4 backdrop-blur-[2px]"
-            style={{
-              opacity: modalShown ? 1 : 0,
-              transition: noMotion ? 'none' : 'opacity 180ms ease'
-            }}
-            onMouseDown={(e) => {
-              if (e.target === e.currentTarget && !submitting) closeAddModal();
-            }}
-          >
+      <AnimatedModal
+        open={isAddModalOpen}
+        onClose={() => { if (!submitting) closeAddModal(); }}
+        ariaLabelledBy={titleId}
+        panelClassName={`${card} flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden !p-0 shadow-[0_16px_40px_-12px_rgba(15,23,42,0.18),0_6px_16px_-6px_rgba(15,23,42,0.10)]`}
+      >
             <div
               ref={dialogRef}
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby={titleId}
-              className={`${card} flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden !p-0 shadow-[0_16px_40px_-12px_rgba(15,23,42,0.18),0_6px_16px_-6px_rgba(15,23,42,0.10)]`}
-              style={{
-                transform: modalShown ? 'none' : 'translateY(8px) scale(0.95)',
-                transition: noMotion ? 'none' : `transform 260ms ${EASE_OUT}`
-              }}
-              onMouseDown={(e) => e.stopPropagation()}
+              className="flex max-h-[90vh] flex-col overflow-hidden"
             >
               <div className="flex items-start justify-between gap-3 px-4 pt-4 pb-3 sm:gap-4 sm:px-6 sm:pt-5 sm:pb-4">
                 <div className="group flex items-start gap-3">
@@ -1182,7 +1149,7 @@ export default function UserManagementPage({ currentUser }) {
                       Nama Lengkap
                     </label>
                     <GlowPill field>
-                      <input
+                      <Input
                         ref={nameRef}
                         id="new-name"
                         type="text"
@@ -1204,7 +1171,7 @@ export default function UserManagementPage({ currentUser }) {
                       <span className="absolute top-1/2 left-3.5 z-[1] -translate-y-1/2 font-mono text-xs text-[var(--text-muted)]">
                         @
                       </span>
-                      <input
+                      <Input
                         id="new-username"
                         type="text"
                         required
@@ -1229,7 +1196,7 @@ export default function UserManagementPage({ currentUser }) {
                         {...ico}
                         className={`pointer-events-none absolute top-1/2 left-3.5 z-[1] -translate-y-1/2 text-[var(--text-muted)] ${ICON_HOVER}`}
                       />
-                      <input
+                      <Input
                         id="new-password"
                         type={showPassword ? 'text' : 'password'}
                         required={!isEdit}
@@ -1282,9 +1249,7 @@ export default function UserManagementPage({ currentUser }) {
                 </div>
               </form>
             </div>
-          </div>,
-          document.body
-        )}
+      </AnimatedModal>
     </div>
   );
 }

@@ -9,8 +9,6 @@ import {
   Download,
   ExternalLink,
   Eye,
-  FileSpreadsheet,
-  FileText,
   Folder,
   FolderOpen,
   ImageOff,
@@ -31,12 +29,12 @@ import { useSmoothResize } from '../hooks/useSmoothResize';
 import {
   btnSecondary,
   card,
-  iconBtn,
-  motion
+  iconBtn
 } from '../lib/ui';
 import { ico, methodLabel } from '../lib/uiData';
 import { printPdf } from '../lib/ExportPDF';
 import ExportMenu from '../components/ui/ExportMenu';
+import { Input } from '../components/ui';
 
 // â”€â”€ Animasi masuk halaman (sama dengan Dashboard: EASE_OUT + stagger) â”€â”€â”€â”€â”€â”€â”€â”€â”€
 const EASE_OUT = 'cubic-bezier(0.22, 1, 0.36, 1)';
@@ -111,6 +109,8 @@ const ARCHIVE_CSS = `
 @keyframes arc-rise{from{opacity:0;transform:translate3d(0,14px,0)}to{opacity:1;transform:none}}
 @keyframes arc-row-in{from{opacity:0;transform:translate3d(0,8px,0)}to{opacity:1;transform:none}}
 @keyframes arc-pop{0%{opacity:0;transform:scale(.8)}65%{opacity:1;transform:scale(1.07)}100%{opacity:1;transform:scale(1)}}
+@keyframes fmt-in{from{opacity:0;transform:translateY(60%)}to{opacity:1;transform:none}}
+.fmt-in{display:block;animation:fmt-in 320ms cubic-bezier(.22,1,.36,1)}
 .arc-item{animation:arc-rise 700ms cubic-bezier(.22,1,.36,1) var(--d,0ms) backwards}
 .arc-rise{animation:arc-rise 560ms cubic-bezier(.22,1,.36,1) var(--d,0ms) backwards}
 .arc-pop{animation:arc-pop 520ms cubic-bezier(.22,1,.36,1) var(--d,0ms) backwards}
@@ -131,7 +131,7 @@ const ARCHIVE_CSS = `
 .arc-skel{background:linear-gradient(100deg,var(--border-subtle) 30%,color-mix(in srgb,var(--surface-card) 75%,transparent) 50%,var(--border-subtle) 70%);background-size:200% 100%;animation:arc-shimmer 1.6s linear infinite}
 .seg{position:relative;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);width:fit-content;max-width:100%;padding:3px;border:1px solid var(--border-default);border-radius:10px;background:var(--surface-muted);box-shadow:inset 0 1px 4px rgba(15,23,42,.06)}
 .seg-full{width:100%}
-.seg-thumb{position:absolute;top:3px;bottom:3px;left:3px;width:calc((100% - 6px)/var(--n));border-radius:7px;background:var(--royal-600);box-shadow:0 6px 14px -8px color-mix(in srgb,var(--royal-600) 70%,transparent);transform:translateX(calc(var(--i)*100%));transition:transform 420ms cubic-bezier(.22,1,.36,1)}
+.seg-thumb{position:absolute;top:3px;bottom:3px;left:3px;width:calc((100% - 6px)/var(--n));border-radius:7px;background:var(--royal-600);box-shadow:0 6px 14px -8px color-mix(in srgb,var(--royal-600) 70%,transparent);transform:translateX(calc(var(--i)*100%));transition:transform 420ms cubic-bezier(0.34,1.35,0.64,1)}
 .seg-btn{position:relative;z-index:1;display:inline-flex;align-items:center;justify-content:center;min-height:2rem;padding:0 .875rem;border-radius:7px;font-size:13px;font-weight:500;white-space:nowrap;color:var(--text-muted);cursor:pointer;outline:none;transition:color 260ms ease}
 .seg-btn:hover{color:var(--text-main)}
 .seg-btn[aria-pressed="true"],.seg-btn[aria-pressed="true"]:hover{color:var(--text-inverse)}
@@ -174,7 +174,7 @@ const ARCHIVE_CSS = `
 .arc-opt .ck{width:.875rem;height:.875rem;flex:none;opacity:0;transform:scale(.4);transition:opacity 200ms ease,transform 320ms cubic-bezier(.22,1,.36,1)}
 .arc-opt[aria-selected="true"] .ck{opacity:1;transform:none;color:var(--royal-600)}
 @media (prefers-reduced-motion:reduce){
-.arc-item,.arc-rise,.arc-pop,.arc-row{animation:none!important}
+.arc-item,.arc-rise,.arc-pop,.arc-row,.fmt-in{animation:none!important}
 .arc-skel{animation:none!important}
 .arc-folder,.arc-tile,.arc-ico,.arc-chev,.arc-row,.seg-thumb,.seg-btn,.sw,.sw::after,.radio-dot,.radio-dot::after,.col-chip,.col-chip .ck,.th-sort,.th-sort svg,.arc-trigger,.arc-opt,.arc-opt .ck{transition:none!important}
 .arc-folder:hover,.arc-folder:hover .arc-tile{transform:none}
@@ -456,31 +456,104 @@ function SortMenu({ label, value, options, onChange }) {
   );
 }
 
-function FormatCard({ active, onSelect, icon: Icon, title, desc }) {
+// Dropdown filter di modal ekspor (pengganti <select> bawaan browser).
+function ExportSelect({ label, value, onChange, options }) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef(null);
+  const listRef = useRef(null);
+  const triggerRef = useRef(null);
+  const listId = useId();
+  const current = options.find((o) => o.value === value) ?? options[0];
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const list = listRef.current;
+    list?.querySelector('[aria-selected="true"]')?.focus({ preventScroll: true });
+    list?.scrollIntoView({ block: 'nearest' });
+    const onDown = (e) => {
+      if (!rootRef.current?.contains(e.target)) setOpen(false);
+    };
+    // capture: dialog modal memanggil stopPropagation, jadi fase bubble tidak pernah sampai ke document.
+    document.addEventListener('mousedown', onDown, true);
+    return () => document.removeEventListener('mousedown', onDown, true);
+  }, [open]);
+
+  const close = () => {
+    setOpen(false);
+    triggerRef.current?.focus();
+  };
+
+  const onKeyDown = (e) => {
+    if (e.key === 'Tab') return setOpen(false);
+    if (e.key === 'Escape' && open) {
+      e.preventDefault();
+      e.stopPropagation(); // jangan ikut menutup modal
+      return close();
+    }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return undefined;
+    e.preventDefault();
+    if (!open) return setOpen(true);
+    const items = [...listRef.current.querySelectorAll('[role="option"]')];
+    const step = e.key === 'ArrowDown' ? 1 : -1;
+    items[(items.indexOf(document.activeElement) + step + items.length) % items.length]?.focus();
+    return undefined;
+  };
+
   return (
-    <button
-      type="button"
-      role="radio"
-      aria-checked={active}
-      onClick={onSelect}
-      className={`group flex items-start gap-3 rounded-lg border p-3.5 text-left outline-none transition-[border-color,background-color,box-shadow,transform] duration-300 focus-visible:ring-2 focus-visible:ring-[color:var(--royal-300)] active:scale-[0.99] motion-reduce:transition-none ${active
-        ? 'border-[color:var(--royal-500)] bg-[var(--royal-50)] shadow-[0_10px_22px_-18px_var(--royal-600)]'
-        : 'border-[var(--border-default)] bg-[var(--surface-card)] hover:border-[color:var(--royal-300)]'
-        }`}
-    >
-      <span
-        className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg transition-colors duration-300 motion-reduce:transition-none ${active
-          ? 'bg-[var(--royal-600)] text-[var(--text-inverse)]'
-          : 'bg-[var(--surface-muted)] text-[var(--text-muted)] group-hover:text-[var(--royal-600)]'
-          }`}
+    <div ref={rootRef} className="relative" onKeyDown={onKeyDown}>
+      <span className="mb-1.5 block text-xs text-[var(--text-muted)]">{label}</span>
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        aria-label={`${label}: ${current.label}`}
+        onClick={() => setOpen((v) => !v)}
+        className={`${exportSelectCls} flex cursor-pointer items-center justify-between gap-2 text-left ${open ? '!border-[color:var(--royal-500)] ring-2 ring-[color:var(--royal-300)]' : ''}`}
       >
-        <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
-      </span>
-      <span className="min-w-0">
-        <span className="block text-[13px] font-semibold text-[var(--text-main)]">{title}</span>
-        <span className="mt-0.5 block text-xs leading-snug text-[var(--text-muted)]">{desc}</span>
-      </span>
-    </button>
+        <span className="truncate">{current.label}</span>
+        <ChevronDown
+          className={`h-4 w-4 shrink-0 text-[var(--text-muted)] transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`}
+          aria-hidden="true"
+        />
+      </button>
+      {open && (
+        <div
+          ref={listRef}
+          id={listId}
+          role="listbox"
+          aria-label={label}
+          className="arc-rise absolute inset-x-0 z-30 mt-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--surface-card)] p-1 shadow-[0_16px_36px_-14px_rgba(15,23,42,0.22)]"
+        >
+          {options.map((o) => (
+            <button
+              key={o.value}
+              type="button"
+              role="option"
+              aria-selected={o.value === value}
+              onClick={() => {
+                onChange(o.value);
+                close();
+              }}
+              className="arc-opt"
+            >
+              {o.label}
+              <Check className="ck" aria-hidden="true" />
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Teks format: teks baru naik dari bawah setiap kali format diganti.
+function FormatRoll({ swaps, text, className = '' }) {
+  return (
+    <span key={swaps} className={`relative block h-5 text-center leading-5 ${className}`}>
+      <span className={swaps > 0 ? 'fmt-in w-full' : 'block'}>{text}</span>
+    </span>
   );
 }
 
@@ -498,21 +571,13 @@ function CardHeader({ title, hint, right }) {
 
 const focusRing =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--royal-500)]';
-const linkBtn = `cursor-pointer rounded-md px-1 py-0.5 max-sm:min-h-8 max-sm:px-2 text-[13px] font-medium underline underline-offset-2 ${motion} ${focusRing}`;
 
 const SHIFT_OPTIONS = [
   { value: 'pagi', label: 'Pagi' },
   { value: 'siang', label: 'Siang' }
 ];
-const RANGE_LABEL = { '7-hari': '7 hari terakhir', 'bulan-ini': 'Bulan ini', semua: 'Semua tanggal' };
 // Tanggal transaksi berformat ISO (YYYY-MM-DD), jadi bisa dibandingkan langsung sebagai teks.
 const toKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-const fromKey = (key) => {
-  const [y, m, d] = key.split('-').map(Number);
-  return new Date(y, m - 1, d);
-};
-const fmtDay = (key) =>
-  fromKey(key).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' });
 function dateRangeOf(preset) {
   const now = new Date();
   const day = (offset) => toKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset));
@@ -714,7 +779,7 @@ function ScopeOption({ checked, onSelect, title, meta, children }) {
   );
 }
 
-export function ExportModal({ open, onClose, transactions, viewRows, viewDetail, viewSlug, defaultDay }) {
+export function ExportModal({ open, onClose, transactions, defaultDay }) {
   const [mounted, setMounted] = useState(open);
   const [shown, setShown] = useState(open);
   const [exportTarget, setExportTarget] = useState(open);
@@ -722,7 +787,7 @@ export function ExportModal({ open, onClose, transactions, viewRows, viewDetail,
   const closeRef = useRef(null);
   const titleId = useId();
 
-  const [scope, setScope] = useState('tampilan'); // tampilan | rentang | semua
+  const [scope, setScope] = useState('semua'); // rentang | semua
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [xShift, setXShift] = useState('semua');
@@ -730,12 +795,14 @@ export function ExportModal({ open, onClose, transactions, viewRows, viewDetail,
   const [xMethod, setXMethod] = useState('semua');
   const [xProof, setXProof] = useState('semua');
   const [cols, setCols] = useState(() => Object.fromEntries(EXPORT_COLUMNS.map((c) => [c.key, true])));
-  const [format, setFormat] = useState('csv'); // csv | pdf
+  const [format, setFormat] = useState('pdf'); // pdf | csv
   const [sep, setSep] = useState(';');
   const [order, setOrder] = useState('desc');
   const [minus, setMinus] = useState(false);
-  const [totals, setTotals] = useState(false);
+  const [totals, setTotals] = useState(true);
   const [fileName, setFileName] = useState('');
+  const [advanced, setAdvanced] = useState(false);
+  const [swaps, setSwaps] = useState(0); // jumlah ganti format, pemicu animasi
 
   // Fade + naik halus; tetap ter-mount selama animasi keluar.
   if (exportTarget !== open) {
@@ -759,13 +826,13 @@ export function ExportModal({ open, onClose, transactions, viewRows, viewDetail,
     return () => clearTimeout(timer);
   }, [open, mounted]);
 
-  // Setiap dibuka: mulai dari "sesuai tampilan" (atau "semua" bila tampilan kosong). Pilihan kolom & format diingat.
+  // Setiap dibuka: mulai dari "semua transaksi". Pilihan kolom & format diingat.
   const [prevExportOpen, setPrevExportOpen] = useState(null);
   const resetKey = open ? 'open' : null;
   if (resetKey !== prevExportOpen) {
     setPrevExportOpen(resetKey);
     if (open) {
-      setScope(viewRows.length ? 'tampilan' : 'semua');
+      setScope('semua');
       setFrom(defaultDay);
       setTo(defaultDay);
       setXShift('semua');
@@ -773,6 +840,8 @@ export function ExportModal({ open, onClose, transactions, viewRows, viewDetail,
       setXMethod('semua');
       setXProof('semua');
       setFileName('');
+      setAdvanced(false);
+      setSwaps(0);
     }
   }
 
@@ -815,25 +884,22 @@ export function ExportModal({ open, onClose, transactions, viewRows, viewDetail,
   const [lo, hi] = from && to && from > to ? [to, from] : [from, to];
 
   const rows = useMemo(() => {
-    let list = viewRows;
-    if (scope !== 'tampilan') {
-      list = transactions.filter((t) => {
-        if (scope === 'rentang') {
-          const day = dayOf(t);
-          if (!day || (lo && day < lo) || (hi && day > hi)) return false;
-        }
-        if (xShift !== 'semua' && t.shift !== xShift) return false;
-        if (xType !== 'semua' && t.type !== xType) return false;
-        if (xMethod !== 'semua' && (t.paymentMethod || 'tunai') !== xMethod) return false;
-        if (xProof === 'ada' && !hasProofOf(t)) return false;
-        if (xProof === 'tanpa' && hasProofOf(t)) return false;
-        return true;
-      });
-    }
+    const list = transactions.filter((t) => {
+      if (scope === 'rentang') {
+        const day = dayOf(t);
+        if (!day || (lo && day < lo) || (hi && day > hi)) return false;
+      }
+      if (xShift !== 'semua' && t.shift !== xShift) return false;
+      if (xType !== 'semua' && t.type !== xType) return false;
+      if (xMethod !== 'semua' && (t.paymentMethod || 'tunai') !== xMethod) return false;
+      if (xProof === 'ada' && !hasProofOf(t)) return false;
+      if (xProof === 'tanpa' && hasProofOf(t)) return false;
+      return true;
+    });
     const key = (t) => `${dayOf(t)} ${t.time || ''}`;
     const sorted = list.toSorted((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
     return order === 'desc' ? sorted.reverse() : sorted;
-  }, [scope, viewRows, transactions, lo, hi, xShift, xType, xMethod, xProof, order]);
+  }, [scope, transactions, lo, hi, xShift, xType, xMethod, xProof, order]);
 
   const selectedCols = EXPORT_COLUMNS.filter((c) => cols[c.key]);
   const preview = useMemo(
@@ -845,14 +911,18 @@ export function ExportModal({ open, onClose, transactions, viewRows, viewDetail,
   if (!mounted) return null;
 
   const autoName =
-    scope === 'tampilan'
-      ? `riwayat-transaksi-${viewSlug}`
-      : scope === 'rentang'
-        ? `riwayat-transaksi-${[lo, hi].filter(Boolean).join('_') || 'rentang'}`
-        : 'riwayat-transaksi-semua';
+    scope === 'rentang'
+      ? `riwayat-transaksi-${[lo, hi].filter(Boolean).join('_') || 'rentang'}`
+      : 'riwayat-transaksi-semua';
   const cleanName = fileName.replace(/[\\/:*?"<>|]+/g, '-').replace(/\.(csv|pdf)$/i, '').trim();
   const canDownload = rows.length > 0 && selectedCols.length > 0;
   const blockedHint = !rows.length ? 'Tidak ada transaksi pada pilihan ini.' : !selectedCols.length ? 'Pilih minimal satu kolom.' : '';
+
+  const filterCount = [xShift, xType, xMethod, xProof].filter((v) => v !== 'semua').length;
+  const advancedSummary = [
+    order === 'desc' ? 'Terbaru dulu' : 'Terlama dulu',
+    filterCount ? `${filterCount} filter aktif` : 'Tanpa filter'
+  ].join(' · ');
 
   const download = () => {
     if (!canDownload) return;
@@ -861,7 +931,7 @@ export function ExportModal({ open, onClose, transactions, viewRows, viewDetail,
         minus,
         totals,
         title: cleanName || autoName,
-        scopeLabel: scope === 'tampilan' ? 'Sesuai tampilan' : scope === 'rentang' ? `${lo || '…'} – ${hi || '…'}` : 'Semua transaksi'
+        scopeLabel: scope === 'rentang' ? `${lo || '…'} – ${hi || '…'}` : 'Semua transaksi'
       });
     } else {
       saveCsv(buildCsv(rows, selectedCols, { sep, minus, totals }), `${cleanName || autoName}.csv`);
@@ -917,17 +987,36 @@ export function ExportModal({ open, onClose, transactions, viewRows, viewDetail,
 
         <div className="flex-1 overflow-y-auto px-5 sm:px-6">
           <section className={section} style={{ '--d': '60ms' }}>
-            <h4 className={sectionTitle}>Data yang diekspor</h4>
-            <p className={`${sectionHint} mb-3`}>Tentukan transaksi yang dimasukkan ke dalam file.</p>
+            <div className="block">
+              <span className={fieldLabel}>Nama file</span>
+              <div className="flex items-center gap-2">
+                <Input
+                  type="text"
+                  aria-label="Nama file"
+                  value={fileName}
+                  onChange={(e) => setFileName(e.target.value)}
+                  placeholder={autoName}
+                  className={exportSelectCls}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFormat((f) => (f === 'pdf' ? 'csv' : 'pdf'));
+                    setSwaps((n) => n + 1);
+                  }}
+                  title="Klik untuk ganti format"
+                  aria-label={`Format ${format.toUpperCase()}, klik untuk ganti`}
+                  className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--surface-card)] px-3 text-[13px] font-semibold text-[var(--royal-600)] outline-none hover:border-[color:var(--royal-300)] focus-visible:ring-2 focus-visible:ring-[color:var(--royal-300)] active:scale-95"
+                >
+                  <FormatRoll swaps={swaps} text={`.${format}`} className="w-8" />
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <section className={section} style={{ '--d': '80ms' }}>
+            <h4 className={`${sectionTitle} mb-3`}>Data yang diekspor</h4>
             <div className="space-y-2" role="radiogroup" aria-label="Data yang diekspor">
-              <ScopeOption
-                checked={scope === 'tampilan'}
-                onSelect={() => setScope('tampilan')}
-                title="Sesuai tampilan saat ini"
-                meta={`${viewRows.length} transaksi`}
-              >
-                {viewDetail}. Termasuk pencarian dan filter lain yang sedang aktif.
-              </ScopeOption>
               <ScopeOption
                 checked={scope === 'rentang'}
                 onSelect={() => setScope('rentang')}
@@ -956,195 +1045,167 @@ export function ExportModal({ open, onClose, transactions, viewRows, viewDetail,
             </div>
           </section>
 
-          <Expand open={scope !== 'tampilan'}>
-            <section className="border-t border-[var(--border-subtle)] py-5">
-              <h4 className={sectionTitle}>Saring data</h4>
-              <p className={`${sectionHint} mb-3`}>Persempit transaksi yang akan diekspor.</p>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <label>
-                  <span className={fieldLabel}>Shift</span>
-                  <select value={xShift} onChange={(e) => setXShift(e.target.value)} className={exportSelectCls}>
-                    <option value="semua">Semua shift</option>
-                    {SHIFT_OPTIONS.map((o) => (
-                      <option key={o.value} value={o.value}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  <span className={fieldLabel}>Jenis kas</span>
-                  <select value={xType} onChange={(e) => setXType(e.target.value)} className={exportSelectCls}>
-                    <option value="semua">Semua jenis</option>
-                    {TYPE_OPTIONS.map((o) => (
-                      <option key={o.value} value={o.value}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  <span className={fieldLabel}>Metode</span>
-                  <select value={xMethod} onChange={(e) => setXMethod(e.target.value)} className={exportSelectCls}>
-                    <option value="semua">Semua metode</option>
-                    {METHOD_OPTIONS.map((o) => (
-                      <option key={o.value} value={o.value}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  <span className={fieldLabel}>Bukti</span>
-                  <select value={xProof} onChange={(e) => setXProof(e.target.value)} className={exportSelectCls}>
-                    <option value="semua">Semua bukti</option>
-                    <option value="ada">Terlampir</option>
-                    <option value="tanpa">Tanpa nota</option>
-                  </select>
-                </label>
-              </div>
-            </section>
-          </Expand>
-
-          <section className={section} style={{ '--d': '120ms' }}>
-            <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
-              <div>
-                <h4 className={sectionTitle}>Kolom</h4>
-                <p className={sectionHint}>
-                  <span className="tabular-nums">{selectedCols.length}</span> dari {EXPORT_COLUMNS.length} kolom dipilih.
-                </p>
-              </div>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => setCols(Object.fromEntries(EXPORT_COLUMNS.map((c) => [c.key, true])))}
-                  className={`${linkBtn} text-[var(--royal-600)]`}
-                >
-                  Pilih semua
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setCols(Object.fromEntries(EXPORT_COLUMNS.map((c) => [c.key, COMPACT_COLUMNS.includes(c.key)])))
-                  }
-                  className={`${linkBtn} text-[var(--royal-600)]`}
-                >
-                  Ringkas
-                </button>
+          <section className={section} style={{ '--d': '100ms' }}>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h4 className={sectionTitle}>
+                Kolom yang tampil{' '}
+                <span className="tabular-nums font-normal text-[var(--text-muted)]">
+                  ({selectedCols.length}/{EXPORT_COLUMNS.length})
+                </span>
+              </h4>
+              <div className="flex gap-1">
+                {[
+                  { label: 'Semua', has: () => true },
+                  { label: 'Ringkas', has: (key) => COMPACT_COLUMNS.includes(key) }
+                ].map((p) => {
+                  const on = EXPORT_COLUMNS.every((c) => !!cols[c.key] === p.has(c.key));
+                  return (
+                    <button
+                      key={p.label}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => setCols(Object.fromEntries(EXPORT_COLUMNS.map((c) => [c.key, p.has(c.key)])))}
+                      className={`cursor-pointer rounded-md border px-3 py-1 text-xs font-semibold outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--royal-300)] ${on ? 'border-[color:var(--royal-600)] bg-[var(--royal-600)] text-white' : 'border-[var(--border-default)] text-[var(--royal-600)] hover:bg-[var(--royal-50)]'}`}
+                    >
+                      {p.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="grid grid-cols-2 gap-x-3 sm:grid-cols-3">
               {EXPORT_COLUMNS.map((c) => (
-                <button
+                <label
                   key={c.key}
-                  type="button"
-                  aria-pressed={!!cols[c.key]}
-                  onClick={() => setCols((prev) => ({ ...prev, [c.key]: !prev[c.key] }))}
-                  className="col-chip"
+                  className="flex min-h-10 cursor-pointer items-center gap-2.5 rounded-md px-2 text-[13px] text-[var(--text-main)] hover:bg-[var(--royal-50)]"
                 >
-                  <Check className="ck" aria-hidden="true" />
+                  <input
+                    type="checkbox"
+                    checked={!!cols[c.key]}
+                    onChange={() => setCols((prev) => ({ ...prev, [c.key]: !prev[c.key] }))}
+                    className="h-4 w-4 shrink-0 cursor-pointer accent-[var(--royal-600)]"
+                  />
                   {c.label}
-                </button>
+                </label>
               ))}
             </div>
           </section>
 
-          <section className={section} style={{ '--d': '180ms' }}>
-            <h4 className={sectionTitle}>Format file</h4>
-            <p className={`${sectionHint} mb-3`}>CSV untuk diolah di spreadsheet, PDF untuk dicetak atau diarsipkan.</p>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Jenis file">
-              <FormatCard
-                active={format === 'csv'}
-                onSelect={() => setFormat('csv')}
-                icon={FileSpreadsheet}
-                title="CSV (.csv)"
-                desc="Dibuka di Excel atau Google Sheets."
-              />
-              <FormatCard
-                active={format === 'pdf'}
-                onSelect={() => setFormat('pdf')}
-                icon={FileText}
-                title="PDF (.pdf)"
-                desc="Dokumen siap cetak lewat jendela cetak browser."
-              />
+          <div className="border-t border-[var(--border-subtle)]">
+            <button
+              type="button"
+              aria-expanded={advanced}
+              onClick={() => setAdvanced((v) => !v)}
+              className="flex w-full cursor-pointer items-center justify-between gap-3 py-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--royal-300)]"
+            >
+              <span className="min-w-0">
+                <span className={`${sectionTitle} block`}>Pengaturan lanjutan</span>
+                <span className={`${sectionHint} block`}>{advancedSummary}</span>
+              </span>
+              <ChevronDown className={`h-4 w-4 shrink-0 transition-transform motion-reduce:transition-none ${advanced ? 'rotate-180' : ''}`} aria-hidden="true" />
+            </button>
+          </div>
+          <Expand open={advanced}>
+            {/* inert: isi yang terlipat tidak boleh bisa difokus */}
+            <div
+              ref={(el) => {
+                if (el) el.inert = !advanced;
+              }}
+            >
+              <section className="relative z-10 border-t border-[var(--border-subtle)] py-5">
+                <h4 className={`${sectionTitle} mb-3`}>Saring data</h4>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <ExportSelect
+                    label="Shift"
+                    value={xShift}
+                    onChange={setXShift}
+                    options={[{ value: 'semua', label: 'Semua shift' }, ...SHIFT_OPTIONS]}
+                  />
+                  <ExportSelect
+                    label="Jenis kas"
+                    value={xType}
+                    onChange={setXType}
+                    options={[{ value: 'semua', label: 'Semua jenis' }, ...TYPE_OPTIONS]}
+                  />
+                  <ExportSelect
+                    label="Metode"
+                    value={xMethod}
+                    onChange={setXMethod}
+                    options={[{ value: 'semua', label: 'Semua metode' }, ...METHOD_OPTIONS]}
+                  />
+                  <ExportSelect
+                    label="Bukti"
+                    value={xProof}
+                    onChange={setXProof}
+                    options={[{ value: 'semua', label: 'Semua bukti' }, { value: 'ada', label: 'Terlampir' }, { value: 'tanpa', label: 'Tanpa nota' }]}
+                  />
+                </div>
+              </section>
+
+
+              <section className={section} style={{ '--d': '180ms' }}>
+                <h4 className={sectionTitle}>Opsi lainnya</h4>
+                <Expand open={format === 'csv'}>
+                  <div className="pt-4">
+                    <span className={fieldLabel}>Pemisah kolom</span>
+                    <Segmented
+                      label="Pemisah kolom"
+                      value={sep}
+                      onChange={setSep}
+                      options={[
+                        { value: ';', label: 'Titik koma ( ; )' },
+                        { value: ',', label: 'Koma ( , )' }
+                      ]}
+                    />
+                    <p className="mt-1.5 text-xs text-[var(--text-muted)]">
+                      Excel berbahasa Indonesia biasanya membaca titik koma. Google Sheets membaca keduanya.
+                    </p>
+                  </div>
+                </Expand>
+                <div className="pt-4">
+                  <span className={fieldLabel}>Urutan transaksi</span>
+                  <Segmented
+                    label="Urutan transaksi"
+                    value={order}
+                    onChange={setOrder}
+                    options={[
+                      { value: 'desc', label: 'Terbaru dulu' },
+                      { value: 'asc', label: 'Terlama dulu' }
+                    ]}
+                  />
+                </div>
+
+                <div className="mt-4 divide-y divide-[var(--border-subtle)] overflow-hidden rounded-lg border border-[var(--border-default)]">
+                  {format === 'csv' && (
+                    <Switch
+                      checked={minus}
+                      onChange={setMinus}
+                      label="Pengeluaran sebagai angka minus"
+                      hint="Nominal pengeluaran ditulis dengan tanda minus di file."
+                    />
+                  )}
+                  <Switch
+                    checked={totals}
+                    onChange={setTotals}
+                    label="Ringkasan total"
+                    hint="Menambahkan total pemasukan, pengeluaran, dan kas bersih di bagian bawah."
+                  />
+                </div>
+
+              </section>
+
+              {format === 'csv' && (
+                <section className={`${section} !pb-2`} style={{ '--d': '240ms' }}>
+                  <div>
+                    <h4 className={`${sectionTitle} mb-2`}>Pratinjau isi file</h4>
+                    <pre className="max-h-28 overflow-auto rounded-lg border border-[var(--border-default)] bg-[var(--surface-muted)] p-3 font-mono text-[11px] leading-5 text-[var(--text-main)] shadow-[inset_0_2px_6px_rgba(15,23,42,0.06)]">
+                      {selectedCols.length ? preview || 'Belum ada transaksi.' : 'Pilih minimal satu kolom.'}
+                    </pre>
+                  </div>
+                </section>
+              )}
             </div>
-
-            <Expand open={format === 'csv'}>
-              <div className="pt-4">
-                <span className={fieldLabel}>Pemisah kolom</span>
-                <Segmented
-                  label="Pemisah kolom"
-                  value={sep}
-                  onChange={setSep}
-                  options={[
-                    { value: ';', label: 'Titik koma ( ; )' },
-                    { value: ',', label: 'Koma ( , )' }
-                  ]}
-                />
-                <p className="mt-1.5 text-xs text-[var(--text-muted)]">
-                  Excel berbahasa Indonesia biasanya membaca titik koma. Google Sheets membaca keduanya.
-                </p>
-              </div>
-            </Expand>
-
-            <div className="pt-4">
-              <span className={fieldLabel}>Urutan transaksi</span>
-              <Segmented
-                label="Urutan transaksi"
-                value={order}
-                onChange={setOrder}
-                options={[
-                  { value: 'desc', label: 'Terbaru dulu' },
-                  { value: 'asc', label: 'Terlama dulu' }
-                ]}
-              />
-            </div>
-
-            <div className="mt-4 divide-y divide-[var(--border-subtle)] overflow-hidden rounded-lg border border-[var(--border-default)]">
-              <Switch
-                checked={minus}
-                onChange={setMinus}
-                label="Pengeluaran sebagai angka minus"
-                hint="Nominal pengeluaran ditulis dengan tanda minus di file."
-              />
-              <Switch
-                checked={totals}
-                onChange={setTotals}
-                label="Ringkasan total"
-                hint="Menambahkan total pemasukan, pengeluaran, dan kas bersih di bagian bawah."
-              />
-            </div>
-
-            <label className="mt-4 block">
-              <span className={fieldLabel}>Nama file</span>
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  value={fileName}
-                  onChange={(e) => setFileName(e.target.value)}
-                  placeholder={autoName}
-                  className={exportSelectCls}
-                />
-                <span className="shrink-0 text-[13px] text-[var(--text-muted)]">.{format}</span>
-              </div>
-            </label>
-          </section>
-
-          <section className={`${section} !pb-6`} style={{ '--d': '240ms' }}>
-            <Expand open={format === 'csv'}>
-              <div>
-                <h4 className={`${sectionTitle} mb-2`}>Pratinjau isi file</h4>
-                <pre className="max-h-28 overflow-auto rounded-lg border border-[var(--border-default)] bg-[var(--surface-muted)] p-3 font-mono text-[11px] leading-5 text-[var(--text-main)] shadow-[inset_0_2px_6px_rgba(15,23,42,0.06)]">
-                  {selectedCols.length ? preview || 'Belum ada transaksi.' : 'Pilih minimal satu kolom.'}
-                </pre>
-              </div>
-            </Expand>
-            <Expand open={format === 'pdf'}>
-              <p className="rounded-lg border border-[var(--border-default)] bg-[var(--surface-muted)] px-3.5 py-3 text-xs leading-relaxed text-[var(--text-muted)]">
-                Dokumen PDF dibuka pada jendela cetak browser. Pilih <strong className="font-semibold text-[var(--text-main)]">Simpan sebagai PDF</strong> pada tujuan cetak.
-              </p>
-            </Expand>
-          </section>
+          </Expand>
         </div>
 
         <div className="flex flex-col gap-3 border-t border-[var(--border-subtle)] bg-[var(--surface-muted)] px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
@@ -1170,7 +1231,8 @@ export function ExportModal({ open, onClose, transactions, viewRows, viewDetail,
                 className="h-4 w-4 transition-transform duration-300 group-hover:translate-y-0.5 motion-reduce:transition-none"
                 aria-hidden="true"
               />
-              {format === 'pdf' ? 'Simpan PDF' : 'Unduh CSV'}
+              Simpan
+              <FormatRoll swaps={swaps} text={format.toUpperCase()} className="w-8" />
             </button>
           </div>
         </div>
@@ -1205,7 +1267,6 @@ const HERO_CARD_ORBS = [
 export default function HistoryPage({
   transactions,
   userRole = 'Pemilik',
-  userName = '',
   closedSessionFolders = [],
 }) {
   const [openFolderId, setOpenFolderId] = useState(null);
@@ -1522,12 +1583,6 @@ export default function HistoryPage({
   const noMotion = prefersReducedMotion();
 
   // Keterangan tampilan saat ini, dipakai pilihan "Sesuai tampilan" di modal ekspor
-  const shiftName =
-    filterShift === 'semua'
-      ? 'Semua shift'
-      : `Shift ${SHIFT_OPTIONS.find((o) => o.value === filterShift)?.label ?? filterShift}`;
-  const viewDetail = `${q ? 'Hasil pencarian (semua tanggal)' : dateMode === 'hari' ? fmtDay(selectedDay) : RANGE_LABEL[dateMode]} · ${shiftName}`;
-  const viewSlug = q ? 'pencarian' : dateMode === 'hari' ? selectedDay : dateMode;
 
   return (
     <div className="space-y-3 sm:space-y-5">
@@ -1673,13 +1728,13 @@ export default function HistoryPage({
         </div>
       </section>
 
-      <section className="card min-w-0 max-sm:!p-3" style={reveal(4)}>
+      <section className="card min-w-0 max-sm:!p-4" style={reveal(4)}>
         <CardHeader
           title="Arsip rekap tutup sesi"
           hint={
             userRole === 'Pemilik'
               ? 'Rekap shift muncul di sini setelah karyawan melakukan Tutup sesi. Klik folder untuk melihat rincian dan mengunduh hasil rekap.'
-              : 'Transaksi baru muncul di sini setelah Anda melakukan Tutup sesi. Klik folder untuk melihat rincian transaksinya.'
+              : undefined
           }
           right={
             <span
@@ -1695,7 +1750,9 @@ export default function HistoryPage({
           className="arc-rise mb-4 flex flex-wrap items-center gap-x-2.5 gap-y-2 sm:mb-5"
           style={{ '--d': `${settled ? 0 : ARC_BASE - 160}ms` }}
         >
-          <Segmented label="Filter shift arsip" value={archiveShiftFilter} onChange={setArchiveShiftFilter} options={ARCHIVE_SHIFT_OPTIONS} />
+          <div className="max-sm:w-full">
+            <Segmented label="Filter shift arsip" value={archiveShiftFilter} onChange={setArchiveShiftFilter} options={ARCHIVE_SHIFT_OPTIONS} />
+          </div>
           <button
             type="button"
             aria-pressed={archiveOnlyDuplicate}
@@ -1714,7 +1771,7 @@ export default function HistoryPage({
             <button
               type="button"
               onClick={resetArchiveFilters}
-              className={`arc-pop group inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[13px] font-medium text-[var(--text-muted)] transition-colors duration-200 hover:text-[var(--text-main)] motion-reduce:transition-none ${focusRing}`}
+              className={`arc-pop group inline-flex h-8 max-sm:order-last cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[13px] font-medium text-[var(--text-muted)] transition-colors duration-200 hover:text-[var(--text-main)] motion-reduce:transition-none ${focusRing}`}
               style={{ '--d': '0ms' }}
             >
               <RotateCcw
@@ -1754,12 +1811,12 @@ export default function HistoryPage({
                       onClick={() => setOpenFolderId(isOpen ? null : folder.id)}
                       aria-expanded={isOpen}
                       data-open={isOpen}
-                      className={`arc-folder group flex w-full cursor-pointer flex-wrap items-center justify-between gap-4 rounded-2xl border p-4 text-left ${isOpen
+                      className={`arc-folder group flex w-full cursor-pointer flex-wrap items-center justify-between gap-4 rounded-2xl border p-4 text-left max-sm:gap-3 ${isOpen
                         ? 'border-[color:var(--royal-500)] bg-[var(--royal-50)] shadow-sm'
                         : 'border-[var(--border-default)] bg-[var(--surface-card)] hover:border-[color:var(--royal-300)] hover:bg-[var(--surface-muted)]'
                         } ${focusRing}`}
                     >
-                      <div className="flex min-w-0 items-center gap-3.5">
+                      <div className="flex min-w-0 items-center gap-3.5 max-sm:w-full max-sm:items-start">
                         <span
                           className={`arc-tile relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${isOpen
                             ? 'bg-[var(--royal-600)] text-[var(--text-inverse)]'
@@ -1783,14 +1840,14 @@ export default function HistoryPage({
                               </span>
                             )}
                           </div>
-                          <p className="mt-1 text-xs text-[var(--text-muted)] tabular-nums">
+                          <p className="mt-1 text-xs text-[var(--text-muted)] tabular-nums max-sm:mt-2 max-sm:leading-5">
                             {folder.transactionCount} transaksi · Masuk {formatRupiah(folder.totalIncome)} · Keluar {formatRupiah(folder.totalExpense)}
                             {folder.materaiCash > 0 ? ` · Materai ${formatRupiah(folder.materaiCash)} (${folder.materaiSold} pcs)` : ''}
                           </p>
                         </div>
                       </div>
-                      <div className="flex items-center gap-3">
-                        <div className="text-right">
+                      <div className="flex items-center gap-3 max-sm:w-full max-sm:justify-between max-sm:border-t max-sm:border-[var(--border-default)] max-sm:pt-3">
+                        <div className="text-right max-sm:flex max-sm:flex-1 max-sm:items-center max-sm:justify-between">
                           <span className="block text-[11px] text-[var(--text-muted)]">Kas bersih</span>
                           <CountUp
                             value={folder.netCash}
@@ -1814,13 +1871,13 @@ export default function HistoryPage({
                         const statChip =
                           'inline-flex items-center gap-1.5 rounded-md border border-[var(--border-default)] bg-[var(--surface-card)] px-2 py-1 text-xs tabular-nums text-[var(--text-muted)]';
                         return (
-                          <div className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-muted)] p-3 sm:p-4">
-                            <div className="arc-rise mb-3.5 flex flex-wrap items-start justify-between gap-x-4 gap-y-2" style={{ '--d': '140ms' }}>
-                              <div className="min-w-0">
+                          <div className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-muted)] p-3 max-sm:mt-1 max-sm:p-4 sm:p-4">
+                            <div className="arc-rise mb-3.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 max-sm:mb-4 max-sm:gap-y-3" style={{ '--d': '140ms' }}>
+                              <div className="min-w-0 max-sm:w-full">
                                 <p className="text-sm font-semibold text-[var(--text-main)]">
                                   Detail transaksi — {folder.date} ({shiftLabel})
                                 </p>
-                                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                                <div className="mt-2 flex flex-wrap items-center gap-1.5 max-sm:mt-3">
                                   <span className={statChip}>
                                     Masuk
                                     <b className="font-semibold text-[var(--text-main)]">{formatRupiah(folder.totalIncome)}</b>
@@ -1835,7 +1892,7 @@ export default function HistoryPage({
                                   </span>
                                 </div>
                               </div>
-                              <div className="flex items-center gap-2">
+                              <div className="flex items-center gap-2 max-sm:w-full max-sm:justify-between max-sm:[&>[role=group]]:order-last">
                                 {list.length > 0 && (
                                   <ExportMenu
                                     ariaLabel={`Unduh rekap ${folder.date} ${shiftLabel}`}
@@ -1851,20 +1908,12 @@ export default function HistoryPage({
                                         title: `rekap-${folder.date}-${shiftSlug}`,
                                         heading: 'Rekap tutup sesi',
                                         scopeLabel: `${folder.date} · ${shiftLabel}`,
-                                        employee: folder.cashierName || folder.employeeName || userName || '',
+                                        employee: folder.closedBy || folder.cashierName || folder.employeeName || '',
                                         shiftLabel
                                       });
                                     }}
                                   />
                                 )}
-                                <button
-                                  type="button"
-                                  onClick={() => setOpenFolderId(null)}
-                                  className={`group inline-flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium text-[var(--text-muted)] transition-all duration-200 hover:bg-[var(--surface-card)] hover:text-[var(--text-main)] active:scale-95 motion-reduce:transition-none ${focusRing}`}
-                                >
-                                  <X className="h-3.5 w-3.5 transition-transform duration-300 group-hover:rotate-90 motion-reduce:transition-none" aria-hidden="true" />
-                                  Tutup
-                                </button>
                               </div>
                             </div>
                             {list.length === 0 ? (
@@ -1872,91 +1921,125 @@ export default function HistoryPage({
                                 Tidak ada transaksi pada sesi ini.
                               </p>
                             ) : (
-                              <div
-                                className="arc-rise overflow-x-auto overflow-y-hidden rounded-lg border border-[var(--border-default)] bg-[var(--surface-card)]"
-                                style={{ '--d': '200ms' }}
-                              >
-                                <table className="w-full min-w-[42rem] text-left text-xs">
-                                  <thead className="border-b border-[var(--border-default)] bg-[var(--surface-muted)] text-[var(--text-muted)]">
-                                    <tr>
-                                      {DETAIL_COLS.map((col) => {
-                                        const active = sort.key === col.key;
-                                        return (
-                                          <th
-                                            key={col.key}
-                                            scope="col"
-                                            aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}
-                                            className={`px-3 py-2.5 font-medium ${alignClass(col)}`}
+                              <>
+                                <ul className="arc-rise space-y-2.5 sm:hidden" style={{ '--d': '200ms' }}>
+                                  {rows.map((trx, idx) => {
+                                    const out = trx.type === 'pengeluaran';
+                                    const method = String(trx.paymentMethod || 'tunai').toLowerCase();
+                                    return (
+                                      <li key={trx.id ?? idx} className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] p-3.5 text-xs">
+                                        <p className="text-[13px] font-medium leading-5 text-[var(--text-main)]">{trx.title || '-'}</p>
+                                        <p className={`mt-1 text-sm font-semibold tabular-nums ${out ? 'text-[var(--cash-out)]' : 'text-[var(--cash-in)]'}`}>
+                                          {out ? '- ' : '+ '}{formatRupiah(trx.amount)}
+                                        </p>
+                                        <p className="mt-1.5 leading-5 text-[var(--text-muted)]">
+                                          {trx.time || '-'} · {methodLabel[method] || trx.paymentMethod || 'Tunai'} · {trx.category || '-'}
+                                        </p>
+                                        {trx.notes && <p className="leading-5 text-[var(--text-muted)]">{trx.notes}</p>}
+                                        {method !== 'tunai' && trx.proofUrl ? (
+                                          <button
+                                            type="button"
+                                            onClick={() => openProof(trx)}
+                                            className={`mt-2.5 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--border-default)] font-medium text-[var(--royal-600)] active:bg-[var(--royal-50)] ${focusRing}`}
                                           >
-                                            <button
-                                              type="button"
-                                              onClick={() => cycleDetailSort(folder.id, col.key)}
-                                              data-dir={active ? sort.dir : undefined}
-                                              title={`Urutkan berdasarkan ${col.label.toLowerCase()}`}
-                                              className="th-sort"
+                                            <Eye className="h-4 w-4" aria-hidden="true" />
+                                            Lihat nota
+                                          </button>
+                                        ) : (
+                                          <p className="mt-1.5 text-[11px] text-[var(--text-muted)]">
+                                            {method !== 'tunai' && (trx.hasProof || trx.paymentProofId) ? 'Nota terlampir' : 'Tanpa nota'}
+                                          </p>
+                                        )}
+                                      </li>
+                                    );
+                                  })}
+                                </ul>
+                                <div
+                                  className="arc-rise max-sm:hidden overflow-x-auto overflow-y-hidden rounded-lg border border-[var(--border-default)] bg-[var(--surface-card)]"
+                                  style={{ '--d': '200ms' }}
+                                >
+                                  <table className="w-full min-w-[42rem] text-left text-xs">
+                                    <thead className="border-b border-[var(--border-default)] bg-[var(--surface-muted)] text-[var(--text-muted)]">
+                                      <tr>
+                                        {DETAIL_COLS.map((col) => {
+                                          const active = sort.key === col.key;
+                                          return (
+                                            <th
+                                              key={col.key}
+                                              scope="col"
+                                              aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}
+                                              className={`px-3 py-2.5 font-medium ${alignClass(col)}`}
                                             >
-                                              {col.label}
-                                              <span className="sicon" aria-hidden="true">
-                                                <ArrowUpDown className="si-none" />
-                                                <ArrowUp className="si-dir" />
-                                              </span>
-                                            </button>
-                                          </th>
-                                        );
-                                      })}
-                                    </tr>
-                                  </thead>
-                                  <tbody key={sort.n} className="divide-y divide-[var(--border-default)]">
-                                    {rows.map((trx, idx) => {
-                                      const out = trx.type === 'pengeluaran';
-                                      const method = String(trx.paymentMethod || 'tunai').toLowerCase();
-                                      return (
-                                        <tr
-                                          key={trx.id ?? idx}
-                                          className="arc-row"
-                                          style={{ '--d': `${(sort.n ? 0 : 300) + Math.min(idx, 12) * (sort.n ? 28 : 45)}ms` }}
-                                        >
-                                          <td className="px-3 py-2.5 font-medium text-[var(--text-main)]">
-                                            {trx.title || '-'}
-                                          </td>
-                                          <td className="px-3 py-2.5 text-[var(--text-muted)]">{trx.category || '-'}</td>
-                                          <td className="px-3 py-2.5">
-                                            <span className="inline-flex items-center rounded-md border border-[var(--border-default)] px-1.5 py-0.5 text-[11px] text-[var(--text-muted)]">
-                                              {methodLabel[method] || trx.paymentMethod || 'Tunai'}
-                                            </span>
-                                          </td>
-                                          <td className="whitespace-nowrap px-3 py-2.5 tabular-nums text-[var(--text-muted)]">
-                                            {trx.time || '-'}
-                                          </td>
-                                          <td className="px-3 py-2.5 text-[var(--text-muted)]">{trx.notes || '-'}</td>
-                                          <td
-                                            className={`whitespace-nowrap px-3 py-2.5 text-right font-semibold tabular-nums ${out ? 'text-[var(--cash-out)]' : 'text-[var(--cash-in)]'}`}
-                                          >
-                                            {out ? '- ' : '+ '}
-                                            {formatRupiah(trx.amount)}
-                                          </td>
-                                          <td className="whitespace-nowrap px-3 py-2.5 text-center">
-                                            {method !== 'tunai' && trx.proofUrl ? (
                                               <button
                                                 type="button"
-                                                onClick={() => openProof(trx)}
-                                                className="group inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--border-default)] bg-[var(--surface-card)] px-2.5 py-1 text-[11px] font-medium text-[var(--royal-600)] transition-all duration-200 hover:-translate-y-px hover:border-[color:var(--royal-300)] hover:bg-[var(--royal-50)] hover:shadow-sm active:translate-y-0 active:scale-95 motion-reduce:transition-none"
+                                                onClick={() => cycleDetailSort(folder.id, col.key)}
+                                                data-dir={active ? sort.dir : undefined}
+                                                title={`Urutkan berdasarkan ${col.label.toLowerCase()}`}
+                                                className="th-sort"
                                               >
-                                                <Eye className="h-3.5 w-3.5 transition-transform duration-200 group-hover:scale-110 motion-reduce:transition-none" aria-hidden="true" />
-                                                Lihat
+                                                {col.label}
+                                                <span className="sicon" aria-hidden="true">
+                                                  <ArrowUpDown className="si-none" />
+                                                  <ArrowUp className="si-dir" />
+                                                </span>
                                               </button>
-                                            ) : method !== 'tunai' && (trx.hasProof || trx.paymentProofId) ? (
-                                              <span className="text-[11px] font-medium text-[var(--cash-in)]">Terlampir</span>
-                                            ) : (
-                                              <span className="text-[11px] text-[var(--text-muted)]">Tanpa nota</span>
-                                            )}
-                                          </td>
-                                        </tr>
-                                      );
-                                    })}
-                                  </tbody>
-                                </table>
-                              </div>
+                                            </th>
+                                          );
+                                        })}
+                                      </tr>
+                                    </thead>
+                                    <tbody key={sort.n} className="divide-y divide-[var(--border-default)]">
+                                      {rows.map((trx, idx) => {
+                                        const out = trx.type === 'pengeluaran';
+                                        const method = String(trx.paymentMethod || 'tunai').toLowerCase();
+                                        return (
+                                          <tr
+                                            key={trx.id ?? idx}
+                                            className="arc-row"
+                                            style={{ '--d': `${(sort.n ? 0 : 300) + Math.min(idx, 12) * (sort.n ? 28 : 45)}ms` }}
+                                          >
+                                            <td className="px-3 py-2.5 font-medium text-[var(--text-main)]">
+                                              {trx.title || '-'}
+                                            </td>
+                                            <td className="px-3 py-2.5 text-[var(--text-muted)]">{trx.category || '-'}</td>
+                                            <td className="px-3 py-2.5">
+                                              <span className="inline-flex items-center rounded-md border border-[var(--border-default)] px-1.5 py-0.5 text-[11px] text-[var(--text-muted)]">
+                                                {methodLabel[method] || trx.paymentMethod || 'Tunai'}
+                                              </span>
+                                            </td>
+                                            <td className="whitespace-nowrap px-3 py-2.5 tabular-nums text-[var(--text-muted)]">
+                                              {trx.time || '-'}
+                                            </td>
+                                            <td className="px-3 py-2.5 text-[var(--text-muted)]">{trx.notes || '-'}</td>
+                                            <td
+                                              className={`whitespace-nowrap px-3 py-2.5 text-right font-semibold tabular-nums ${out ? 'text-[var(--cash-out)]' : 'text-[var(--cash-in)]'}`}
+                                            >
+                                              {out ? '- ' : '+ '}
+                                              {formatRupiah(trx.amount)}
+                                            </td>
+                                            <td className="whitespace-nowrap px-3 py-2.5 text-center">
+                                              {method !== 'tunai' && trx.proofUrl ? (
+                                                <button
+                                                  type="button"
+                                                  onClick={() => openProof(trx)}
+                                                  className="group inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--border-default)] bg-[var(--surface-card)] px-2.5 py-1 text-[11px] font-medium text-[var(--royal-600)] transition-all duration-200 hover:-translate-y-px hover:border-[color:var(--royal-300)] hover:bg-[var(--royal-50)] hover:shadow-sm active:translate-y-0 active:scale-95 motion-reduce:transition-none"
+                                                >
+                                                  <Eye className="h-3.5 w-3.5 transition-transform duration-200 group-hover:scale-110 motion-reduce:transition-none" aria-hidden="true" />
+                                                  Lihat
+                                                </button>
+                                              ) : method !== 'tunai' && (trx.hasProof || trx.paymentProofId) ? (
+                                                <span className="text-[11px] font-medium text-[var(--cash-in)]">Terlampir</span>
+                                              ) : (
+                                                <span className="text-[11px] text-[var(--text-muted)]">Tanpa nota</span>
+                                              )}
+                                            </td>
+                                          </tr>
+                                        );
+                                      })}
+                                    </tbody>
+                                  </table>
+                                </div>
+                              </>
                             )}
                           </div>
                         );
@@ -1972,11 +2055,9 @@ export default function HistoryPage({
       <ExportModal
         open={exportOpen}
         onClose={() => setExportOpen(false)}
-        transactions={transactions}
-        viewRows={filteredTransactions}
-        viewDetail={viewDetail}
-        viewSlug={viewSlug}
+        transactions={closedSessionFolders.flatMap((f) => (Array.isArray(f.transactions) ? f.transactions : []))}
         defaultDay={dateMode === 'hari' ? selectedDay : latestDay || todayKey}
+        userRole={userRole}
       />
 
       {/* Modal bukti ukuran penuh */}

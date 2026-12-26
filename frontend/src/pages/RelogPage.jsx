@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Input } from '../components/ui';
 import { AlertTriangle, ArrowLeft, Eye, EyeOff, Lock, ShieldCheck, User } from 'lucide-react';
 import { Notice } from '../lib/ui';
 import { loginRequest, mapRoleToUi, setStoredToken, startSessionRequest } from '../services/api';
@@ -142,7 +143,7 @@ export default function RelogPage({ relogUser, onRelogSuccess, onSwitchAccount }
                 aria-hidden="true"
                 className="pointer-events-none absolute left-3.5 text-[var(--text-muted)] transition-colors group-focus-within:text-[var(--royal-700)]"
               />
-              <input
+              <Input
                 id="relog-password"
                 type={showPassword ? 'text' : 'password'}
                 required

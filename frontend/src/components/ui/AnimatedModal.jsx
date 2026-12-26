@@ -31,6 +31,15 @@ export default function AnimatedModal({
     return () => clearTimeout(timer);
   }, [open, rendered]);
 
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape') onClose?.();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
   if (!rendered) return null;
 
   return (

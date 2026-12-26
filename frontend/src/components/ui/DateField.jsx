@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import FloatingPanel from './FloatingPanel';
+import { pad2, toISO, parseISO, todayISO } from '../../lib/date';
 
 const MONTHS_ID = [
   'Januari',
@@ -17,16 +18,6 @@ const MONTHS_ID = [
   'Desember'
 ];
 const WEEKDAYS_ID = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
-const pad2 = (n) => String(n).padStart(2, '0');
-const toISO = (y, m, d) => `${y}-${pad2(m + 1)}-${pad2(d)}`;
-const parseISO = (s) => {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || '');
-  return m ? { y: +m[1], m: +m[2] - 1, d: +m[3] } : null;
-};
-const todayISO = () => {
-  const n = new Date();
-  return toISO(n.getFullYear(), n.getMonth(), n.getDate());
-};
 
 const CAL_CSS = `
 @keyframes cal-next{from{opacity:0;transform:translateX(16px)}to{opacity:1;transform:none}}

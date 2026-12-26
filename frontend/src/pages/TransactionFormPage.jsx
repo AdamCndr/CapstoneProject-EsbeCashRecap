@@ -1,6 +1,6 @@
 /* eslint-disable react-hooks/refs -- Interaction hooks intentionally attach refs and handlers to their DOM surfaces. */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import {
   ArrowDownLeft,
   ArrowRight,
@@ -24,6 +24,7 @@ import OrbField, { OrbStyle } from '../components/ui/HeroOrbs';
 import { useOrbParallax, useOrbPulse } from '../hooks/useOrbEffects';
 import { useSmoothResize } from '../hooks/useSmoothResize';
 import { usePageReveal } from '../lib/motion';
+import { AnimatedModal, Input, SegmentedControl, TimeField } from '../components/ui';
 import DateField from '../components/ui/DateField';
 import {
   field,
@@ -33,6 +34,171 @@ import {
   Notice
 } from '../lib/ui';
 import { ico, methodIcon } from '../lib/uiData';
+
+const CARET_DELAY_MS = 150; // jeda kursor setelah klik
+const CARET_FADE_MS = 200; // lama kursor memudar masuk
+
+const COPY_STYLES = [
+  'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing', 'fontKerning',
+  'fontFeatureSettings', 'fontVariantNumeric', 'textTransform',
+];
+// Tambahan untuk textarea agar pembungkusan barisnya sama persis.
+const BOX_STYLES = [
+  'boxSizing', 'lineHeight', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
+  'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth', 'borderStyle',
+  'textIndent', 'wordSpacing', 'tabSize',
+];
+
+// Kursor kustom: meluncur halus, memanjang & berpendar tiap ketikan, berkedip saat diam.
+// Harus diletakkan tepat setelah <input>/<textarea>, di dalam pembungkus "relative" yang sama.
+function TypingCaret({ value, type = 'text' }) {
+  const ref = useRef(null);
+  const previous = useRef(value);
+  const refresh = useRef(null);
+
+  useEffect(() => {
+    const caret = ref.current;
+    const input = caret?.previousElementSibling;
+    if (!input || !caret.animate || prefersReducedMotion()) return;
+    const isArea = input.tagName === 'TEXTAREA';
+    const isPassword = type === 'password';
+
+    // Elemen bayangan untuk mengukur posisi teks sebelum kursor.
+    const probe = document.createElement(isPassword ? 'input' : isArea ? 'div' : 'span');
+    const marker = document.createElement('span');
+    if (isPassword) {
+      probe.type = 'password';
+      probe.tabIndex = -1;
+      probe.autocomplete = 'off';
+      Object.assign(probe.style, { width: '0', minWidth: '0', padding: '0', border: '0' });
+    }
+    probe.setAttribute('aria-hidden', 'true');
+    Object.assign(probe.style, {
+      position: 'absolute', left: '0', top: '0', visibility: 'hidden', pointerEvents: 'none',
+      whiteSpace: isArea ? 'pre-wrap' : 'pre', overflowWrap: isArea ? 'break-word' : 'normal',
+    });
+    input.parentElement.appendChild(probe);
+
+    let frame;
+    let blink;
+    let entrance;
+
+    const place = () => {
+      const { selectionStart: start, selectionEnd: end } = input;
+      const visible = document.activeElement === input && start !== null && start === end;
+      caret.style.display = visible ? 'block' : 'none';
+      if (!visible) return;
+
+      const style = getComputedStyle(input);
+      COPY_STYLES.forEach((key) => { probe.style[key] = style[key]; });
+      const border = parseFloat(style.borderLeftWidth);
+      const height = parseFloat(style.fontSize) * 1.2;
+      const before = input.value.slice(0, start);
+      let x;
+      let y;
+
+      if (isArea) {
+        BOX_STYLES.forEach((key) => { probe.style[key] = style[key]; });
+        // lebar isi mengikuti textarea (scrollbar ikut dikurangi)
+        probe.style.width = `${input.offsetWidth - (input.offsetWidth - input.clientWidth - border - parseFloat(style.borderRightWidth))}px`;
+        probe.textContent = before;
+        marker.textContent = '\u200b';
+        probe.appendChild(marker);
+        const lineHeight = parseFloat(style.lineHeight) || height;
+        x = border + marker.offsetLeft;
+        y = parseFloat(style.borderTopWidth) + marker.offsetTop - input.scrollTop
+          + (marker.offsetHeight - height) / 2;
+        // sembunyikan jika barisnya tergulung keluar area
+        if (y < 0 || y + height > input.offsetHeight + lineHeight / 4) caret.style.display = 'none';
+      } else {
+        if (isPassword) probe.value = before;
+        else probe.textContent = before;
+        const textWidth = !before ? 0 : isPassword ? probe.scrollWidth : probe.offsetWidth;
+        const min = parseFloat(style.paddingLeft);
+        // jangan pakai clientLeft/clientWidth: pada <input>, Chromium ikut memasukkan padding
+        const max = input.offsetWidth - border - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight);
+        x = border + Math.min(Math.max(min + textWidth - input.scrollLeft, min), max);
+        y = (input.offsetHeight - height) / 2;
+      }
+
+      caret.style.height = `${height}px`;
+      caret.style.transform = `translate(${input.offsetLeft + x}px, ${input.offsetTop + y}px)`;
+    };
+
+    const update = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        place();
+        blink?.cancel();
+        blink = caret.firstElementChild.animate(
+          [{ opacity: 1 }, { opacity: 1, offset: 0.45 }, { opacity: 0.1, offset: 0.75 }, { opacity: 1 }],
+          { duration: 1100, iterations: Infinity, easing: 'ease-in-out' }
+        );
+      });
+    };
+    refresh.current = update;
+
+    // Saat baru difokus, kursor menunggu animasi klik sebentar lalu memudar masuk.
+    const fadeIn = () => {
+      entrance?.cancel();
+      entrance = caret.animate([{ opacity: 0 }, { opacity: 1 }], {
+        duration: CARET_FADE_MS, delay: CARET_DELAY_MS, easing: 'ease-out', fill: 'backwards',
+      });
+    };
+    // Kalau pengguna langsung mengetik, kursor tampil tanpa menunggu.
+    const showNow = () => entrance?.cancel();
+
+    const events = ['input', 'keyup', 'click', 'select', 'focus', 'blur', 'scroll'];
+    input.style.caretColor = 'transparent';
+    input.addEventListener('focus', fadeIn);
+    input.addEventListener('input', showNow);
+    events.forEach((name) => input.addEventListener(name, update));
+    document.addEventListener('selectionchange', update);
+    window.addEventListener('resize', update);
+    document.fonts?.ready.then(update);
+    update();
+
+    return () => {
+      refresh.current = null;
+      cancelAnimationFrame(frame);
+      blink?.cancel();
+      entrance?.cancel();
+      probe.remove();
+      input.style.caretColor = '';
+      caret.style.display = 'none';
+      input.removeEventListener('focus', fadeIn);
+      input.removeEventListener('input', showNow);
+      events.forEach((name) => input.removeEventListener(name, update));
+      document.removeEventListener('selectionchange', update);
+      window.removeEventListener('resize', update);
+    };
+  }, [type]);
+
+  useEffect(() => {
+    if (previous.current === value) return;
+    previous.current = value;
+    if (prefersReducedMotion()) return;
+    refresh.current?.(); // nilai bisa berubah dari luar (format angka, tombol nominal cepat)
+    ref.current?.firstElementChild?.animate?.(
+      [
+        { transform: 'scaleY(1)' },
+        { transform: 'scaleY(1.3)', offset: 0.35 },
+        { transform: 'scaleY(1)' },
+      ],
+      { duration: 240, easing: 'ease-out' }
+    );
+  }, [value]);
+
+  return (
+    <span
+      ref={ref}
+      aria-hidden="true"
+      className="pointer-events-none absolute left-0 top-0 hidden w-px transition-transform duration-100 ease-out"
+    >
+      <span className="block h-full w-full rounded-full bg-[var(--royal-500)]" />
+    </span>
+  );
+}
 
 const rp = (n) => 'Rp ' + Math.abs(n || 0).toLocaleString('id-ID');
 
@@ -71,6 +237,20 @@ const TYPE_OPTIONS = [
 ];
 
 const QUICK_AMOUNTS = [5000, 10000, 20000, 50000, 100000];
+// Tambah cepat: label "+nominal" naik di dalam kolom nominal, angkanya ikut berdenyut biru.
+const BOOST_CSS = `
+.boost-tag{animation:boost-tag 850ms cubic-bezier(.22,1,.36,1) both}
+@keyframes boost-tag{0%{opacity:0;transform:translateY(12px) scale(.9)}30%{opacity:1;transform:translateY(0) scale(1.06)}45%{transform:scale(1)}75%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-8px)}}
+@media (prefers-reduced-motion:reduce){.boost-tag{display:none}}
+`;
+
+function pulseAmount() {
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  document.getElementById('amount')?.animate?.(
+    [{ color: '#2563eb' }, { color: '#2563eb', offset: 0.4 }, { color: getComputedStyle(document.getElementById('amount')).color }],
+    { duration: 600, easing: 'ease-out' }
+  );
+}
 
 
 function LiveClock() {
@@ -89,7 +269,7 @@ function LiveClock() {
     <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs sm:text-base text-[color:var(--glass-text-soft)] tabular-nums">
       <Icon className="w-3.5 h-3.5 sm:w-5 sm:h-5 text-[var(--text-inverse)]" aria-hidden="true" />
       <span>{date}</span>
-      <span aria-hidden="true" className="hidden sm:inline text-[color:var(--glass-text-dim)]">·</span>
+      <span aria-hidden="true" className="hidden sm:inline text-[color:var(--glass-text-dim)]">Â·</span>
       <time dateTime={now.toISOString()} className="whitespace-nowrap">
         {time} {tz}
       </time>
@@ -114,95 +294,7 @@ const amountField = `h-12 sm:h-14 w-full rounded-2xl border border-[var(--border
 const prefersReducedMotion = () =>
   typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-// Saklar jenis kas: tampilan & animasi identik dengan filter shift di hero Dashboard
-// (bingkai inset, penanda biru yang bergeser dengan efek pegas).
-function TypeSwitch({ value, onChange, options, ariaLabel }) {
-  const wrapRef = useRef(null);
-  const btnRefs = useRef({});
-  const [ind, setInd] = useState(null);
-  const [ready, setReady] = useState(false);
-
-  const measure = useCallback(() => {
-    const el = btnRefs.current[value];
-    if (!el) return;
-    const x = el.offsetLeft;
-    const w = el.offsetWidth;
-    setInd((prev) => {
-      let y1 = prev?.y1 ?? 1.35;
-      if (prev && prev.x !== x) {
-        const edge = value !== options[0].value;
-        const allowed = edge ? Math.min(0.04, 4 / Math.abs(x - prev.x)) : 0.04;
-        y1 = Math.min(1.35, 1.2 + (allowed - 0.005) / 0.22);
-      }
-      return prev && prev.x === x && prev.w === w && prev.y1 === y1 ? prev : { x, w, y1 };
-    });
-  }, [value, options]);
-
-  useLayoutEffect(() => {
-    measure();
-    const r = requestAnimationFrame(() => setReady(true)); // render pertama tanpa animasi
-    return () => cancelAnimationFrame(r);
-  }, [measure]);
-
-  useEffect(() => {
-    if (typeof ResizeObserver === 'undefined' || !wrapRef.current) return undefined;
-    const ro = new ResizeObserver(measure);
-    ro.observe(wrapRef.current);
-    return () => ro.disconnect();
-  }, [measure]);
-
-  const spring = `cubic-bezier(0.34, ${(ind?.y1 ?? 1.35).toFixed(3)}, 0.64, 1)`;
-
-  return (
-    <div
-      ref={wrapRef}
-      role="group"
-      aria-label={ariaLabel}
-      className="relative flex min-h-12 sm:min-h-14 w-full items-stretch gap-1 rounded-2xl bg-[var(--surface-app)] p-1.5 shadow-[var(--shadow-inset-hero)]"
-    >
-      <span
-        aria-hidden="true"
-        className="absolute top-1.5 bottom-1.5 left-0 rounded-xl bg-[var(--royal-600)] shadow-[var(--shadow-indicator)]"
-        style={{
-          width: ind?.w ?? 0,
-          transform: `translateX(${ind?.x ?? 0}px)`,
-          opacity: ind ? 1 : 0,
-          transition:
-            ready && !prefersReducedMotion()
-              ? `transform 420ms ${spring}, width 420ms ${spring}`
-              : 'none'
-        }}
-      />
-      {options.map((opt) => {
-        const active = value === opt.value;
-        return (
-          <button
-            key={opt.value}
-            ref={(el) => {
-              btnRefs.current[opt.value] = el;
-            }}
-            type="button"
-            aria-pressed={active}
-            onClick={() => onChange(opt.value)}
-            className={`relative z-10 flex flex-1 flex-col items-center justify-center rounded-xl px-3 py-1.5 leading-tight outline-none transition-[color,background-color,transform] duration-200 focus-visible:ring-2 focus-visible:ring-[color:var(--royal-300)] active:scale-95 motion-reduce:transition-none sm:px-5 ${active ? 'text-[var(--text-inverse)]' : 'text-[var(--text-main)]'
-              }`}
-          >
-            <span className="text-xs sm:text-sm font-semibold">{opt.label}</span>
-            <span
-              className={`text-[11px] whitespace-nowrap tabular-nums transition-colors duration-200 ${active ? 'text-[color:var(--glass-text-soft)]' : 'text-[var(--text-muted-alt)]'
-                }`}
-            >
-              {opt.hint}
-            </span>
-          </button>
-        );
-      })}
-
-    </div>
-  );
-}
-
-// ── Pill: putih + stroke tipis abu-abu saat diam; glow aksen mengikuti kursor saat hover ──
+// â”€â”€ Pill: putih + stroke tipis abu-abu saat diam; glow aksen mengikuti kursor saat hover â”€â”€
 // Glow digambar di wrapper (.glow-pill): ::after = cincin 1px di tepi (stroke), ::before = halo tipis di luar.
 // Kontrol di dalamnya (input/textarea/trigger DateField & select) disamakan lewat override CSS,
 // jadi komponen UI bersama tidak perlu diubah.
@@ -249,8 +341,8 @@ function pressGlow(e) {
 }
 
 // Pembungkus pill mandiri (dipakai chip). Field memakai mekanisme yang sama.
-// active  : state terpilih → glow dari titik klik mengembang jadi stroke penuh (menggantikan border/ring lama).
-// press   : tanpa state tetap (chip aksi) → stroke penuh hanya selama ditekan.
+// active  : state terpilih â†’ glow dari titik klik mengembang jadi stroke penuh (menggantikan border/ring lama).
+// press   : tanpa state tetap (chip aksi) â†’ stroke penuh hanya selama ditekan.
 function GlowPill({ radius = '0.75rem', className = '', active = false, press = false, children }) {
   return (
     <div
@@ -266,7 +358,7 @@ function GlowPill({ radius = '0.75rem', className = '', active = false, press = 
 }
 
 // Pembungkus field: label ikut berwarna saat field fokus; error muncul dengan transisi tinggi halus.
-function Field({ htmlFor, text, required, optional, right, error, errorText, errorId, children, className = '', radius = '0.75rem' }) {
+function Field({ htmlFor, text, required, optional, right, error, errorText, errorId, children, className = '', radius = '0.75rem', bare = false }) {
   return (
     <div className={`group/field ${className}`}>
       <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -284,7 +376,7 @@ function Field({ htmlFor, text, required, optional, right, error, errorText, err
         style={{ '--pr': radius }}
         onMouseMove={trackGlow}
         onPointerDown={pressGlow}
-        className={`glow-pill glow-field transition-shadow duration-300 motion-reduce:transition-none ${error ? 'ring-2 ring-[color:var(--cash-out)]' : 'ring-0 ring-transparent'
+        className={bare ? undefined : `glow-pill glow-field transition-shadow duration-300 motion-reduce:transition-none ${error ? 'ring-2 ring-[color:var(--cash-out)]' : 'ring-0 ring-transparent'
           }`}
       >
         {children}
@@ -306,7 +398,7 @@ function Field({ htmlFor, text, required, optional, right, error, errorText, err
   );
 }
 
-// ── Popover kustom (portal) dipakai dropdown kategori & pemilih jam ──────────────
+// â”€â”€ Popover kustom (portal) dipakai dropdown kategori & pemilih jam â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Dirender lewat portal + posisi fixed supaya tidak terpotong overflow kartu dan
 // tidak ikut ter-transform oleh animasi reveal. Animasi masuk/keluar: fade + scale dari arah trigger.
 const POP_CSS = `
@@ -316,20 +408,18 @@ const POP_CSS = `
 @keyframes pop-out{from{opacity:1;transform:none}to{opacity:0;transform:translateY(var(--pop-shift,-6px)) scale(.97)}}
 .tick{display:inline-block;animation:tick 240ms cubic-bezier(.22,1,.36,1) both}
 @keyframes tick{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
-@media (prefers-reduced-motion:reduce){.pop,.pop[data-state=closed],.tick{animation:none}}
+.cat-row{animation:cat-in 260ms cubic-bezier(.22,1,.36,1) backwards}
+@keyframes cat-in{from{opacity:0;max-height:0;margin-top:0;transform:translateY(-6px)}to{opacity:1;max-height:3rem;transform:none}}
+@media (prefers-reduced-motion:reduce){.pop,.pop[data-state=closed],.tick,.cat-row{animation:none}}
 `;
 
 const POP_GAP = 6;
 const popSurface =
   'rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)] shadow-[0_20px_44px_-14px_rgba(15,23,42,0.35)]';
-// Ukuran teks dropdown & opsi — ubah di satu tempat ini
+// Ukuran teks dropdown & opsi â€” ubah di satu tempat ini
 const SELECT_TEXT = 'text-[13px] sm:text-[15px]';
 const triggerBase = `group flex h-10 w-full cursor-pointer items-center gap-2.5 border border-[var(--border-default)] px-3 text-left font-medium text-[var(--text-main)] outline-none transition-[border-color,box-shadow] duration-200 focus-visible:ring-2 focus-visible:ring-[color:var(--royal-300)] motion-reduce:transition-none ${SELECT_TEXT}`;
 const triggerOpen = 'border-[color:var(--royal-400)] ring-2 ring-[color:var(--royal-300)]';
-
-const pad2 = (n) => String(n).padStart(2, '0');
-const HOURS = Array.from({ length: 24 }, (_, i) => pad2(i));
-const MINUTES = Array.from({ length: 60 }, (_, i) => pad2(i));
 
 // Tetap ter-mount sebentar setelah ditutup supaya animasi keluar sempat diputar.
 function usePresence(open, ms = 160) {
@@ -421,7 +511,7 @@ function Popover({ open, anchorRef, onClose, width, matchWidth = false, role = '
   );
 }
 
-// ── Dropdown kategori ──
+// â”€â”€ Dropdown kategori â”€â”€
 function CategorySelect({ id, value, options, onChange, ariaLabel }) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -522,168 +612,6 @@ function CategorySelect({ id, value, options, onChange, ariaLabel }) {
             </div>
           );
         })}
-      </Popover>
-    </>
-  );
-}
-
-// ── Pemilih jam ──
-function centerItem(list, v, behavior) {
-  const el = list?.querySelector(`[data-v="${v}"]`);
-  if (!el) return;
-  list.scrollTo({ top: el.offsetTop - (list.clientHeight - el.offsetHeight) / 2, behavior });
-}
-
-function TimeColumn({ label, values, value, onPick, listRef }) {
-  const onKeyDown = (e) => {
-    const i = values.indexOf(value);
-    let n;
-    if (e.key === 'ArrowDown') n = Math.min(values.length - 1, i + 1);
-    else if (e.key === 'ArrowUp') n = Math.max(0, i - 1);
-    else if (e.key === 'Home') n = 0;
-    else if (e.key === 'End') n = values.length - 1;
-    else return;
-    e.preventDefault();
-    onPick(values[n]);
-    requestAnimationFrame(() =>
-      listRef.current?.querySelector(`[data-v="${values[n]}"]`)?.focus({ preventScroll: true })
-    );
-  };
-
-  return (
-    <div className="min-w-0 flex-1">
-      <p className="mb-1 text-center text-sm text-[var(--text-muted)]">{label}</p>
-      <div
-        ref={listRef}
-        role="listbox"
-        aria-label={label}
-        onKeyDown={onKeyDown}
-        className="relative h-52 overflow-y-auto overscroll-contain [mask-image:linear-gradient(to_bottom,transparent,#000_22%,#000_78%,transparent)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      >
-        <div className="space-y-0.5 px-1" style={{ paddingBlock: 84 }}>
-          {values.map((v) => {
-            const sel = v === value;
-            return (
-              <button
-                key={v}
-                type="button"
-                role="option"
-                aria-selected={sel}
-                data-v={v}
-                tabIndex={sel ? 0 : -1}
-                onClick={() => onPick(v)}
-                className={`flex h-10 w-full items-center justify-center rounded-xl text-[13px] sm:text-[15px] tabular-nums outline-none transition-[background-color,color,transform] duration-200 focus-visible:ring-2 focus-visible:ring-[color:var(--royal-300)] active:scale-95 motion-reduce:transition-none ${sel
-                  ? 'bg-[var(--royal-600)] font-semibold text-[var(--text-inverse)]'
-                  : 'text-[var(--text-main)] hover:bg-[var(--surface-muted)]'
-                  }`}
-              >
-                {v}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-    </div>
-  );
-}
-
-function TimePanel({ value, onChange, onDone }) {
-  const [hh, mm] = /^\d{2}:\d{2}$/.test(value || '') ? value.split(':') : ['00', '00'];
-  const hourRef = useRef(null);
-  const minRef = useRef(null);
-  const mounted = useRef(false);
-
-  useLayoutEffect(() => {
-    const behavior = mounted.current && !prefersReducedMotion() ? 'smooth' : 'auto';
-    centerItem(hourRef.current, hh, behavior);
-    centerItem(minRef.current, mm, behavior);
-    mounted.current = true;
-  }, [hh, mm]);
-
-  // Fokus ke jam terpilih setelah popover terlihat (supaya keyboard langsung bisa dipakai)
-  useEffect(() => {
-    const r = requestAnimationFrame(() =>
-      hourRef.current?.querySelector('[aria-selected="true"]')?.focus({ preventScroll: true })
-    );
-    return () => cancelAnimationFrame(r);
-  }, []);
-
-  return (
-    <div className="p-4">
-      <div className="flex items-baseline justify-center gap-1 pb-3 text-3xl sm:text-4xl font-semibold tracking-tight text-[var(--text-main)] tabular-nums">
-        <span key={`h${hh}`} className="tick">{hh}</span>
-        <span className="text-[var(--text-muted-alt)]">:</span>
-        <span key={`m${mm}`} className="tick">{mm}</span>
-        <span className="ml-2 text-sm font-medium tracking-normal text-[var(--text-muted)]">WIB</span>
-      </div>
-
-      <div className="flex gap-2">
-        <TimeColumn label="Jam" values={HOURS} value={hh} onPick={(v) => onChange(`${v}:${mm}`)} listRef={hourRef} />
-        <TimeColumn label="Menit" values={MINUTES} value={mm} onPick={(v) => onChange(`${hh}:${v}`)} listRef={minRef} />
-      </div>
-
-      <div className="mt-3 flex items-center justify-between border-t border-[var(--border-default)] pt-3">
-        <button
-          type="button"
-          onClick={() => onChange(nowHHMM())}
-          className={`group inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-[var(--royal-600)] transition-all duration-200 hover:bg-[var(--royal-50)] active:scale-95 motion-reduce:transition-none ${focusRing}`}
-        >
-          <Clock className={`h-4 w-4 ${ICON_HOVER}`} aria-hidden="true" />
-          Sekarang
-        </button>
-        <button
-          type="button"
-          onClick={onDone}
-          className={`rounded-xl bg-[var(--royal-600)] px-5 py-2 text-sm font-semibold text-[var(--text-inverse)] transition-all duration-200 hover:bg-[var(--royal-700)] active:scale-95 motion-reduce:transition-none ${focusRing}`}
-        >
-          Selesai
-        </button>
-      </div>
-
-    </div>
-  );
-}
-
-function TimeField({ id, value, onChange }) {
-  const [open, setOpen] = useState(false);
-  const trigRef = useRef(null);
-  const close = useCallback((refocus) => {
-    setOpen(false);
-    if (refocus) trigRef.current?.focus();
-  }, []);
-
-  return (
-    <>
-      <button
-        ref={trigRef}
-        id={id}
-        type="button"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls={`${id}-panel`}
-        aria-label="Jam transaksi"
-        onClick={() => setOpen((o) => !o)}
-        className={`${triggerBase} ${open ? triggerOpen : ''}`}
-      >
-        <Clock className={`h-4 w-4 shrink-0 text-[var(--royal-600)] ${ICON_HOVER}`} aria-hidden="true" />
-        <span className="flex-1 tabular-nums">{value || '--:--'}</span>
-        <ChevronDown
-          className={`h-4 w-4 shrink-0 text-[var(--text-muted)] transition-transform duration-300 ${EASE} motion-reduce:transition-none ${open ? 'rotate-180' : ''}`}
-          aria-hidden="true"
-        />
-      </button>
-      <Popover
-        open={open}
-        anchorRef={trigRef}
-        onClose={close}
-        width={288}
-        role="dialog"
-        id={`${id}-panel`}
-        ariaLabel="Pilih jam"
-        className={popSurface}
-      >
-        <TimePanel value={value} onChange={onChange} onDone={() => close(true)} />
       </Popover>
     </>
   );
@@ -841,7 +769,28 @@ export default function TransactionFormPage({
     shift: currentShift
   }));
   const [errors, setErrors] = useState({});
+  const [boost, setBoost] = useState(null); // animasi tambah cepat
   const [extraCategories, setExtraCategories] = useState([]);
+  // baris menciut dulu, baru dibuang dari state
+  const removeCategoryRow = (row, idx) => {
+    if (row.dataset.leaving) return;
+    const remove = () => setExtraCategories((prev) => prev.filter((_, i) => i !== idx));
+    if (!row.animate || prefersReducedMotion()) return remove();
+    row.dataset.leaving = 'true';
+    const exit = row.animate(
+      [
+        { opacity: 1, height: `${row.offsetHeight}px`, marginTop: getComputedStyle(row).marginTop },
+        { opacity: 0, height: '0px', marginTop: '0px', transform: 'translateX(12px)' },
+      ],
+      { duration: 200, easing: 'ease-in', fill: 'forwards' }
+    );
+    exit.onfinish = () => {
+      flushSync(remove);
+      // node bisa dipakai ulang React (key = indeks), jadi dibersihkan lagi
+      delete row.dataset.leaving;
+      exit.cancel();
+    };
+  };
   const [editingId, setEditingId] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
@@ -1001,7 +950,7 @@ export default function TransactionFormPage({
   const isExpense = form.type === 'pengeluaran';
   const TypeIcon = isExpense ? ArrowUpRight : ArrowDownLeft;
 
-  // Kelengkapan kolom wajib (keterangan + nominal) — progress bar seperti metrik Dashboard
+  // Kelengkapan kolom wajib (keterangan + nominal) â€” progress bar seperti metrik Dashboard
   const requiredTotal = isExpense ? 2 : 1;
   const requiredDone = (Number(form.amount) > 0 ? 1 : 0) + (isExpense && form.notes.trim() ? 1 : 0);
   const requiredPct = (requiredDone / requiredTotal) * 100;
@@ -1037,7 +986,7 @@ export default function TransactionFormPage({
 
   return (
     <div className="space-y-3 sm:space-y-5">
-      <style>{GLOW_CSS + POP_CSS}</style>
+      <style>{GLOW_CSS + POP_CSS + BOOST_CSS}</style>
 
       {/* HERO SECTION */}
       <section
@@ -1095,7 +1044,7 @@ export default function TransactionFormPage({
                 </div>
                 <p className="mt-1.5 flex items-center gap-1 text-xs text-[color:var(--glass-text-soft)]">
                   <TypeIcon className={`h-3.5 w-3.5 ${ICON_HOVER}`} aria-hidden="true" />
-                  {isExpense ? 'Pengeluaran kas' : 'Pemasukan kas'} · {requiredDone}/{requiredTotal} wajib
+                  {isExpense ? 'Pengeluaran kas' : 'Pemasukan kas'} Â· {requiredDone}/{requiredTotal} wajib
                 </p>
               </div>
             </div>
@@ -1116,7 +1065,7 @@ export default function TransactionFormPage({
               </p>
               <p className="mt-auto pt-3 text-xs text-[color:var(--glass-text-soft)] tabular-nums">
                 {recap.latest[0]
-                  ? `${recap.latest[0].type === 'pengeluaran' ? 'Pengeluaran' : 'Pemasukan'} · ${recap.latest[0].time || '--:--'} WIB`
+                  ? `${recap.latest[0].type === 'pengeluaran' ? 'Pengeluaran' : 'Pemasukan'} Â· ${recap.latest[0].time || '--:--'} WIB`
                   : 'Belum ada transaksi di shift ini'}
               </p>
             </div>
@@ -1137,7 +1086,7 @@ export default function TransactionFormPage({
               </p>
               <p className="mt-auto pt-3 flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-[color:var(--glass-text-soft)] tabular-nums">
                 <span>Masuk {rp(recap.income)}</span>
-                <span>·</span>
+                <span>Â·</span>
                 <span>Keluar {rp(recap.expense)}</span>
               </p>
             </div>
@@ -1173,7 +1122,7 @@ export default function TransactionFormPage({
             {/* JENIS KAS */}
             <div>
               <p className={label}>Jenis kas</p>
-              <TypeSwitch
+              <SegmentedControl
                 ariaLabel="Jenis kas"
                 value={form.type}
                 options={TYPE_OPTIONS}
@@ -1192,7 +1141,8 @@ export default function TransactionFormPage({
               {!isExpense && (
                 <>
                   <Field htmlFor="customer-name" text="Nama pelanggan">
-                    <input
+                    <Input
+                      spellCheck={false}
                       id="customer-name"
                       type="text"
                       placeholder="Contoh: Budi Santoso"
@@ -1200,12 +1150,13 @@ export default function TransactionFormPage({
                       onChange={set('title')}
                       className={field}
                     />
+                    <TypingCaret value={form.title} />
                   </Field>
 
                   <div>
-                    <Field htmlFor="category" text="Kategori">
+                    <Field htmlFor="category" text="Kategori" bare>
                       <div className="flex items-center gap-2">
-                        <div className="min-w-0 flex-1">
+                        <GlowPill className="glow-field min-w-0 flex-1">
                           <CategorySelect
                             id="category"
                             ariaLabel="Kategori transaksi"
@@ -1213,21 +1164,21 @@ export default function TransactionFormPage({
                             options={DEFAULT_CATEGORY_OPTIONS}
                             onChange={(value) => setValue('category', value)}
                           />
-                        </div>
+                        </GlowPill>
                         <button
                           type="button"
                           onClick={handleAddCategoryRow}
                           title="Tambah kolom kategori"
                           aria-label="Tambah kolom kategori"
-                          className={`flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] text-[var(--royal-600)] transition-colors hover:border-[color:var(--royal-500)] hover:bg-[var(--royal-50)] ${focusRing}`}
+                          className={`group/cat flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] text-[var(--royal-600)] transition-[color,background-color,border-color,transform] active:scale-90 motion-reduce:transition-none hover:border-[color:var(--royal-500)] hover:bg-[var(--royal-50)] ${focusRing}`}
                         >
-                          <Plus className="h-4 w-4" aria-hidden="true" />
+                          <Plus className="h-4 w-4 transition-transform duration-300 group-hover/cat:rotate-90 motion-reduce:transition-none" aria-hidden="true" />
                         </button>
                       </div>
                     </Field>
                     {extraCategories.map((catVal, idx) => (
-                      <div key={idx} className="mt-2 flex items-center gap-2">
-                        <div className="min-w-0 flex-1">
+                      <div key={idx} className="cat-row mt-2 flex items-center gap-2">
+                        <GlowPill className="glow-field min-w-0 flex-1">
                           <CategorySelect
                             id={`category-extra-${idx}`}
                             ariaLabel={`Kategori tambahan ${idx + 1}`}
@@ -1237,15 +1188,15 @@ export default function TransactionFormPage({
                               setExtraCategories((prev) => prev.map((v, i) => (i === idx ? value : v)))
                             }
                           />
-                        </div>
+                        </GlowPill>
                         <button
                           type="button"
-                          onClick={() => setExtraCategories((prev) => prev.filter((_, i) => i !== idx))}
+                          onClick={(e) => removeCategoryRow(e.currentTarget.parentElement, idx)}
                           title="Hapus kategori"
                           aria-label="Hapus kategori"
-                          className={`flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] text-[var(--cash-out)] transition-colors hover:bg-[var(--cash-out-light)] ${focusRing}`}
+                          className={`group/cat flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] text-[var(--cash-out)] transition-[color,background-color,border-color,transform] active:scale-90 motion-reduce:transition-none hover:bg-[var(--cash-out-light)] ${focusRing}`}
                         >
-                          <X className="h-4 w-4" aria-hidden="true" />
+                          <X className="h-4 w-4 transition-transform duration-300 group-hover/cat:rotate-90 motion-reduce:transition-none" aria-hidden="true" />
                         </button>
                       </div>
                     ))}
@@ -1266,7 +1217,8 @@ export default function TransactionFormPage({
                   <span className="absolute top-1/2 left-3 -translate-y-1/2 rounded-lg bg-[var(--surface-card)] px-2 py-1 text-sm font-semibold text-[var(--text-muted)] shadow-[var(--shadow-royal-card)]">
                     Rp
                   </span>
-                  <input
+                  <Input
+                    spellCheck={false}
                     id="amount"
                     type="text"
                     inputMode="numeric"
@@ -1284,6 +1236,17 @@ export default function TransactionFormPage({
                     aria-describedby={errors.amount ? 'amount-error' : undefined}
                     className={amountField}
                   />
+                  <TypingCaret value={form.amount} />
+                  {boost && (
+                    <span
+                      key={boost.id}
+                      aria-hidden="true"
+                      onAnimationEnd={() => setBoost(null)}
+                      className="boost-tag pointer-events-none absolute top-1/2 right-3 -mt-3 flex h-6 items-center rounded-full bg-[var(--royal-600)] px-2.5 text-xs font-semibold tabular-nums text-white"
+                    >
+                      +{boost.amt.toLocaleString('id-ID')}
+                    </span>
+                  )}
                 </div>
               </Field>
 
@@ -1298,7 +1261,11 @@ export default function TransactionFormPage({
                   >
                     <button
                       type="button"
-                      onClick={() => handleAddQuickAmount(amt)}
+                      onClick={() => {
+                        handleAddQuickAmount(amt);
+                        setBoost((prev) => ({ amt, id: (prev?.id ?? 0) + 1 }));
+                        pulseAmount();
+                      }}
                       className={`rounded-lg border border-[var(--border-default)] bg-[var(--surface-card)] px-2.5 py-1.5 sm:py-1 text-xs font-medium text-[var(--text-main)] ${focusRing}`}
                     >
                       +{amt >= 1000 ? `${amt / 1000}k` : amt}
@@ -1365,6 +1332,7 @@ export default function TransactionFormPage({
                 errorId="notes-error"
               >
                 <textarea
+                  spellCheck={false}
                   id="notes"
                   rows="2"
                   placeholder="Nama pemesan, no referensi transaksi QRIS, atau rincian tambahan..."
@@ -1372,6 +1340,7 @@ export default function TransactionFormPage({
                   onChange={set('notes')}
                   className={textareaField}
                 />
+                <TypingCaret value={form.notes} />
               </Field>
             </div>
             {/* Tombol simpan di akhir form */}
@@ -1462,7 +1431,7 @@ export default function TransactionFormPage({
                           )}
                           <span className="mt-0.5 block text-[11px] tabular-nums text-[var(--text-muted)]">
                             {t.time}
-                            {method ? ` · ${method.label}` : ''}
+                            {method ? ` Â· ${method.label}` : ''}
                           </span>
                         </span>
                         <div className="flex shrink-0 flex-col items-end gap-1.5">
@@ -1470,7 +1439,7 @@ export default function TransactionFormPage({
                             className={`text-[13px] font-semibold tabular-nums sm:text-sm ${out ? 'text-[var(--cash-out)]' : 'text-[var(--cash-in)]'
                               }`}
                           >
-                            {out ? '−' : '+'}
+                            {out ? 'âˆ’' : '+'}
                             {rp(t.amount)}
                           </span>
                           <div className="flex items-center gap-1">
@@ -1522,48 +1491,42 @@ export default function TransactionFormPage({
         </div>
       </div>
 
-      {deleteTarget &&
-        createPortal(
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Konfirmasi hapus transaksi"
-            onClick={() => !deleting && setDeleteTarget(null)}
-            className="modal-backdrop-smooth fixed inset-0 z-50 flex items-center justify-center bg-transparent p-4 backdrop-blur-[2px]"
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-sm rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)] p-5 shadow-xl space-y-4"
-            >
-              <div className="space-y-1">
-                <h3 className="text-base font-semibold text-[var(--text-main)]">Hapus transaksi ini?</h3>
-                <p className="text-xs text-[var(--text-muted)]">
-                  Transaksi <span className="font-semibold text-[var(--text-main)]">{deleteTarget.title || deleteTarget.category}</span> sebesar{' '}
-                  <span className="font-semibold text-[var(--text-main)]">{rp(deleteTarget.amount)}</span> akan dihapus permanen dari database.
-                </p>
-              </div>
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  disabled={deleting}
-                  onClick={() => setDeleteTarget(null)}
-                  className={`h-9 cursor-pointer rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] px-3.5 text-xs font-medium text-[var(--text-main)] hover:bg-[var(--surface-muted)] ${focusRing}`}
-                >
-                  Batal
-                </button>
-                <button
-                  type="button"
-                  disabled={deleting}
-                  onClick={handleConfirmDelete}
-                  className={`h-9 cursor-pointer rounded-xl bg-[var(--cash-out)] px-3.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-60 ${focusRing}`}
-                >
-                  {deleting ? 'Menghapus...' : 'Hapus'}
-                </button>
-              </div>
+      <AnimatedModal
+        open={Boolean(deleteTarget)}
+        onClose={() => !deleting && setDeleteTarget(null)}
+        ariaLabel="Konfirmasi hapus transaksi"
+        panelClassName="w-full max-w-sm rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)] p-5 shadow-xl space-y-4"
+      >
+        {deleteTarget && (
+          <>
+            <div className="space-y-1">
+              <h3 className="text-base font-semibold text-[var(--text-main)]">Hapus transaksi ini?</h3>
+              <p className="text-xs text-[var(--text-muted)]">
+                Transaksi <span className="font-semibold text-[var(--text-main)]">{deleteTarget.title || deleteTarget.category}</span> sebesar{' '}
+                <span className="font-semibold text-[var(--text-main)]">{rp(deleteTarget.amount)}</span> akan dihapus permanen dari database.
+              </p>
             </div>
-          </div>,
-          document.body,
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setDeleteTarget(null)}
+                className={`h-9 cursor-pointer rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] px-3.5 text-xs font-medium text-[var(--text-main)] hover:bg-[var(--surface-muted)] ${focusRing}`}
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={handleConfirmDelete}
+                className={`h-9 cursor-pointer rounded-xl bg-[var(--cash-out)] px-3.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-60 ${focusRing}`}
+              >
+                {deleting ? 'Menghapus...' : 'Hapus'}
+              </button>
+            </div>
+          </>
         )}
+      </AnimatedModal>
 
     </div>
   );

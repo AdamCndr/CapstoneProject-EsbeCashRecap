@@ -188,6 +188,16 @@ function formatStamp(d) {
     return { date, time: `${time} ${tz}`.trim() };
 }
 
+// Periode data yang benar-benar diekspor (bukan tanggal cetak).
+function formatPeriod(rows) {
+    const days = rows.map((t) => String(t.date || '').slice(0, 10)).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+    if (!days.length) return '';
+    const fmt = (key, opts) => new Date(`${key}T00:00:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', ...opts });
+    const first = days[0];
+    const last = days[days.length - 1];
+    return first === last ? fmt(first, { weekday: 'long' }) : `${fmt(first)} – ${fmt(last)}`;
+}
+
 function cellHtml(c, t, minus, idx, proofNo) {
     const val = c.get(t, { minus });
     switch (c.key) {
@@ -242,7 +252,7 @@ const newSeed = () => Math.floor(Math.random() * 4294967296);
 export function buildPdfHtml(
     rows,
     cols,
-    { minus = false, totals = false, title = 'Riwayat transaksi', heading = 'Riwayat transaksi', scopeLabel = '', printedAt = new Date(), shiftLabel = '', employee = '', materaiCash = 0, materaiSold = 0, orbSeed = newSeed() } = {}
+    { minus = false, totals = false, title = 'Riwayat transaksi', scopeLabel = '', printedAt = new Date(), shiftLabel = '', employee = '', materaiCash = 0, materaiSold = 0, orbSeed = newSeed() } = {}
 ) {
     cols = cols.filter((c) => c.key !== 'shift');
     let masuk = 0;
@@ -262,6 +272,10 @@ export function buildPdfHtml(
     const withProof = rows.filter(hasProofOf).length;
     const missing = rows.length - withProof;
     const stamp = formatStamp(printedAt);
+    const period = formatPeriod(rows) || stamp.date;
+    // Keterangan cakupan: petugas & shift (rekap sesi), atau jenis ekspor.
+    const scopeText = !scopeLabel ? '' : scopeLabel === 'Semua transaksi' ? scopeLabel : 'Rentang tanggal';
+    const info = [employee, shiftLabel].filter(Boolean).join(' · ') || scopeText;
 
     const headerHtml = cols.map((c) => `<th${c.key === 'nominal' ? ' class="r"' : ''}>${esc(c.label)}</th>`).join('');
     const proofNo = new Map(rows.filter((t) => t.proofUrl).map((t, i) => [t, i + 1]));
@@ -311,9 +325,9 @@ export function buildPdfHtml(
     <div class="attach-head">
       <div>
         <h2>Lampiran Bukti Transaksi</h2>
-        <p>${withProofRows.length} transaksi dengan bukti terlampir · ${esc(stamp.date)}</p>
+        <p>${withProofRows.length} transaksi dengan bukti terlampir · ${esc(period)}</p>
       </div>
-      ${scopeLabel ? `<span class="attach-scope">${esc(scopeLabel)}</span>` : ''}
+      ${info ? `<span class="attach-scope">${esc(info)}</span>` : ''}
     </div>
     <div class="attach-grid">
       ${withProofRows
@@ -357,8 +371,9 @@ export function buildPdfHtml(
     </div>
     <div class="hero-main">
       <div>
-        <h1>${esc(stamp.date)}</h1>
-        ${[employee, shiftLabel].filter(Boolean).length ? `<p class="hero-sub">${[employee, shiftLabel].filter(Boolean).map(esc).join(' · ')}</p>` : scopeLabel ? `<p class="hero-sub">${esc(scopeLabel)}</p>` : ''}
+        <h1>${esc(period)}</h1>
+        ${info ? `<p class="hero-sub">${esc(info)}</p>` : ''}
+        <p class="hero-sub"><span>Dicetak ${esc(stamp.date)} · ${esc(stamp.time)}</span></p>
       </div>
     </div>${statsHtml}
   </section>

@@ -1,6 +1,7 @@
 /* eslint-disable react-hooks/refs -- Interaction hooks intentionally attach refs and handlers to their DOM surfaces. */
-import { useState, useEffect, useId, useLayoutEffect, useRef, useCallback } from 'react';
-import { createPortal } from 'react-dom';
+import { useState, useEffect, useId, useRef } from 'react';
+import { createPortal, flushSync } from 'react-dom';
+import { AnimatedModal, Input, TimeField } from '../components/ui';
 import {
   ArrowRight,
   Camera,
@@ -41,7 +42,7 @@ import {
 import { ico, todayISO } from '../lib/uiData';
 import { isTransactionOnDate } from '../lib/sessionFilters';
 
-// ── Animasi masuk halaman (sama dengan DashboardPage) ────────────────────────
+// â”€â”€ Animasi masuk halaman (sama dengan DashboardPage) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 const EASE_OUT = 'cubic-bezier(0.22, 1, 0.36, 1)';
 const BASE_DELAY = 150;
 const STAGGER = 70;
@@ -57,7 +58,178 @@ const OCR_CSS = `
 @media (prefers-reduced-motion:reduce){.ocr-pop{animation:none}}
 `;
 
-// ── Field putih + glow aksen mengikuti kursor saat hover (sama dengan halaman Transaksi) ──
+const CARET_DELAY_MS = 150; // jeda kursor setelah klik
+const CARET_FADE_MS = 200; // lama kursor memudar masuk
+
+const COPY_STYLES = [
+  'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing', 'fontKerning',
+  'fontFeatureSettings', 'fontVariantNumeric', 'textTransform',
+];
+// Tambahan untuk textarea agar pembungkusan barisnya sama persis.
+const BOX_STYLES = [
+  'boxSizing', 'lineHeight', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
+  'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth', 'borderStyle',
+  'textIndent', 'wordSpacing', 'tabSize',
+];
+
+// Kursor kustom: meluncur halus, meninggi tiap ketikan, berkedip saat diam.
+// Harus diletakkan tepat setelah <input>/<textarea>, di dalam pembungkus "relative" yang sama.
+function TypingCaret({ value, type = 'text' }) {
+  const ref = useRef(null);
+  const previous = useRef(value);
+  const refresh = useRef(null);
+
+  useEffect(() => {
+    const caret = ref.current;
+    const input = caret?.previousElementSibling;
+    if (!input || !caret.animate || prefersReducedMotion()) return;
+    const isArea = input.tagName === 'TEXTAREA';
+    const isPassword = type === 'password';
+
+    // Elemen bayangan untuk mengukur posisi teks sebelum kursor.
+    const probe = document.createElement(isPassword ? 'input' : isArea ? 'div' : 'span');
+    const marker = document.createElement('span');
+    if (isPassword) {
+      probe.type = 'password';
+      probe.tabIndex = -1;
+      probe.autocomplete = 'off';
+      Object.assign(probe.style, { width: '0', minWidth: '0', padding: '0', border: '0' });
+    }
+    probe.setAttribute('aria-hidden', 'true');
+    Object.assign(probe.style, {
+      position: 'absolute', left: '0', top: '0', visibility: 'hidden', pointerEvents: 'none',
+      whiteSpace: isArea ? 'pre-wrap' : 'pre', overflowWrap: isArea ? 'break-word' : 'normal',
+    });
+    input.parentElement.appendChild(probe);
+
+    let frame;
+    let blink;
+    let entrance;
+
+    // Posisi (relatif terhadap pembungkus) untuk kursor pada indeks teks tertentu.
+    const locate = (start) => {
+      const style = getComputedStyle(input);
+      COPY_STYLES.forEach((key) => { probe.style[key] = style[key]; });
+      const border = parseFloat(style.borderLeftWidth);
+      const height = parseFloat(style.fontSize) * 1.2;
+      const before = input.value.slice(0, start);
+      let x;
+      let y;
+
+      if (isArea) {
+        BOX_STYLES.forEach((key) => { probe.style[key] = style[key]; });
+        // lebar isi mengikuti textarea (scrollbar ikut dikurangi)
+        probe.style.width = `${input.offsetWidth - (input.offsetWidth - input.clientWidth - border - parseFloat(style.borderRightWidth))}px`;
+        probe.textContent = before;
+        marker.textContent = '\u200b';
+        probe.appendChild(marker);
+        const lineHeight = parseFloat(style.lineHeight) || height;
+        x = border + marker.offsetLeft;
+        y = parseFloat(style.borderTopWidth) + marker.offsetTop - input.scrollTop
+          + (marker.offsetHeight - height) / 2;
+        // sembunyikan jika barisnya tergulung keluar area
+        if (y < 0 || y + height > input.offsetHeight + lineHeight / 4) caret.style.display = 'none';
+      } else {
+        if (isPassword) probe.value = before;
+        else probe.textContent = before;
+        const textWidth = !before ? 0 : isPassword ? probe.scrollWidth : probe.offsetWidth;
+        const min = parseFloat(style.paddingLeft);
+        // jangan pakai clientLeft/clientWidth: pada <input>, Chromium ikut memasukkan padding
+        const max = input.offsetWidth - border - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight);
+        x = border + Math.min(Math.max(min + textWidth - input.scrollLeft, min), max);
+        y = (input.offsetHeight - height) / 2;
+      }
+
+      return { x: input.offsetLeft + x, y: input.offsetTop + y, height };
+    };
+
+    const place = () => {
+      const { selectionStart: start, selectionEnd: end } = input;
+      const visible = document.activeElement === input && start !== null && start === end;
+      caret.style.display = visible ? 'block' : 'none';
+      if (!visible) return;
+      const { x, y, height } = locate(start);
+      caret.style.height = `${height}px`;
+      caret.style.transform = `translate(${x}px, ${y}px)`;
+    };
+
+    const update = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        place();
+        blink?.cancel();
+        blink = caret.firstElementChild.animate(
+          [{ opacity: 1 }, { opacity: 1, offset: 0.45 }, { opacity: 0.1, offset: 0.75 }, { opacity: 1 }],
+          { duration: 1100, iterations: Infinity, easing: 'ease-in-out' }
+        );
+      });
+    };
+    refresh.current = update;
+
+    // Saat baru difokus, kursor menunggu animasi klik sebentar lalu memudar masuk.
+    const fadeIn = () => {
+      entrance?.cancel();
+      entrance = caret.animate([{ opacity: 0 }, { opacity: 1 }], {
+        duration: CARET_FADE_MS, delay: CARET_DELAY_MS, easing: 'ease-out', fill: 'backwards',
+      });
+    };
+    // Kalau pengguna langsung mengetik, kursor tampil tanpa menunggu.
+    const showNow = () => entrance?.cancel();
+
+    const events = ['input', 'keyup', 'click', 'select', 'focus', 'blur', 'scroll'];
+    input.style.caretColor = 'transparent';
+    input.addEventListener('focus', fadeIn);
+    input.addEventListener('input', showNow);
+    events.forEach((name) => input.addEventListener(name, update));
+    document.addEventListener('selectionchange', update);
+    window.addEventListener('resize', update);
+    document.fonts?.ready.then(update);
+    update();
+
+    return () => {
+      refresh.current = null;
+      cancelAnimationFrame(frame);
+      blink?.cancel();
+      entrance?.cancel();
+      probe.remove();
+      input.style.caretColor = '';
+      caret.style.display = 'none';
+      input.removeEventListener('focus', fadeIn);
+      input.removeEventListener('input', showNow);
+      events.forEach((name) => input.removeEventListener(name, update));
+      document.removeEventListener('selectionchange', update);
+      window.removeEventListener('resize', update);
+    };
+  }, [type]);
+
+  useEffect(() => {
+    if (previous.current === value) return;
+    previous.current = value;
+    if (prefersReducedMotion()) return;
+    refresh.current?.(); // nilai bisa berubah dari luar (format angka, tombol nominal cepat)
+    // tiap nilai berubah, kursor memanjang ke atas dan bawah lalu kembali
+    ref.current?.firstElementChild?.animate?.(
+      [
+        { transform: 'scaleY(1)' },
+        { transform: 'scaleY(1.3)', offset: 0.35 },
+        { transform: 'scaleY(1)' },
+      ],
+      { duration: 240, easing: 'ease-out' }
+    );
+  }, [value]);
+
+  return (
+    <span
+      ref={ref}
+      aria-hidden="true"
+      className="pointer-events-none absolute left-0 top-0 hidden w-px transition-transform duration-100 ease-out"
+    >
+      <span className="block h-full w-full rounded-full bg-[var(--royal-500)]" />
+    </span>
+  );
+}
+
+// â”€â”€ Field putih + glow aksen mengikuti kursor saat hover (sama dengan halaman Transaksi) â”€â”€
 // Glow digambar di wrapper (.glow-pill): ::after = cincin 1px di tepi, ::before = halo tipis di luar.
 const GLOW_CSS = `
 .glow-pill{position:relative;isolation:isolate;border-radius:var(--pr,.75rem)}
@@ -272,10 +444,8 @@ const ICON_HOVER = 'transition-transform duration-200 group-hover:scale-110 grou
 const focusRing =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--royal-500)]';
 const heroControl = `group relative flex min-h-12 sm:min-h-14 max-sm:w-full cursor-pointer items-center gap-3 rounded-2xl bg-[var(--surface-app)] px-3.5 sm:px-4 py-1.5 text-sm sm:text-base font-semibold text-[var(--text-main)] shadow-[var(--shadow-inset-hero)] outline-none transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[var(--shadow-inset-hero-hover)] active:translate-y-0 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[color:var(--ring-on-dark)] motion-reduce:transition-none`;
-const nowHHMM = () =>
-  new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
-// ── Popover kustom (portal) dipakai dropdown kategori & pemilih jam ──────────────
+// â”€â”€ Popover kustom (portal) dipakai dropdown kategori & pemilih jam â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Dirender lewat portal + posisi fixed supaya tidak terpotong overflow kartu dan
 // tidak ikut ter-transform oleh animasi reveal. Animasi masuk/keluar: fade + scale dari arah trigger.
 const POP_CSS = `
@@ -285,10 +455,12 @@ const POP_CSS = `
 @keyframes pop-out{from{opacity:1;transform:none}to{opacity:0;transform:translateY(var(--pop-shift,-6px)) scale(.97)}}
 .tick{display:inline-block;animation:tick 240ms cubic-bezier(.22,1,.36,1) both}
 @keyframes tick{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
-@media (prefers-reduced-motion:reduce){.pop,.pop[data-state=closed],.tick{animation:none}}
+.cat-row{animation:cat-in 260ms cubic-bezier(.22,1,.36,1) backwards}
+@keyframes cat-in{from{opacity:0;max-height:0;margin-top:0;transform:translateY(-6px)}to{opacity:1;max-height:3rem;transform:none}}
+@media (prefers-reduced-motion:reduce){.pop,.pop[data-state=closed],.tick,.cat-row{animation:none}}
 `;
 
-// ── Modal (portal): dipakai "Bukti transaksi" & "Pairing kamera" ───────────────
+// â”€â”€ Modal (portal): dipakai "Bukti transaksi" & "Pairing kamera" â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Di mobile tampil sebagai bottom sheet, di layar lebar sebagai dialog di tengah.
 const MODAL_CSS = `
 .modal-backdrop{animation:modal-fade-in 200ms ease both}
@@ -302,15 +474,8 @@ const MODAL_CSS = `
 @media (prefers-reduced-motion:reduce){.modal-backdrop,.modal-backdrop[data-state=closed],.modal-panel,.modal-backdrop[data-state=closed] .modal-panel{animation:none}}
 `;
 
-const POP_GAP = 6;
-const popSurface =
-  'rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)] shadow-[0_20px_44px_-14px_rgba(15,23,42,0.35)]';
-const triggerBase = `group flex h-10 w-full cursor-pointer items-center gap-2.5 border border-[var(--border-default)] px-3 text-left font-medium text-[var(--text-main)] outline-none transition-[border-color,box-shadow] duration-200 focus-visible:ring-2 focus-visible:ring-[color:var(--royal-300)] disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none text-[15px]`;
-const triggerOpen = 'border-[color:var(--royal-400)] ring-2 ring-[color:var(--royal-300)]';
-
-const pad2 = (n) => String(n).padStart(2, '0');
-const HOURS = Array.from({ length: 24 }, (_, i) => pad2(i));
-const MINUTES = Array.from({ length: 60 }, (_, i) => pad2(i));
+const glassCard =
+  'rounded-2xl bg-[var(--glass-subtle)] border border-[var(--glass-border)] backdrop-blur-xl shadow-[var(--shadow-glass-card)]';
 
 // Tetap ter-mount sebentar setelah ditutup supaya animasi keluar sempat diputar.
 function usePresence(open, ms = 160) {
@@ -441,244 +606,6 @@ function Modal({ open, onClose, title, hint, Icon, maxWidth = 'sm:max-w-lg', kee
   );
 }
 
-function Popover({ open, anchorRef, onClose, width, matchWidth = false, role = 'dialog', id, ariaLabel, className = '', children }) {
-  const popRef = useRef(null);
-  const present = usePresence(open);
-  const [pos, setPos] = useState(null);
-
-  const place = useCallback(() => {
-    const a = anchorRef.current;
-    const p = popRef.current;
-    if (!a || !p) return;
-    const r = a.getBoundingClientRect();
-    const w = Math.min(matchWidth ? Math.max(r.width, width || 0) : width || r.width, window.innerWidth - 16);
-    const h = p.offsetHeight;
-    const below = window.innerHeight - r.bottom - POP_GAP - 8;
-    const above = r.top - POP_GAP - 8;
-    const flip = h > below && above > below;
-    const left = Math.min(Math.max(8, r.left), Math.max(8, window.innerWidth - w - 8));
-    const top = flip ? Math.max(8, r.top - POP_GAP - h) : r.bottom + POP_GAP;
-    const originX = Math.min(Math.max(r.left + r.width / 2 - left, 16), Math.max(16, w - 16));
-    const origin = `${originX}px ${flip ? 'bottom' : 'top'}`;
-    setPos((prev) =>
-      prev && prev.top === top && prev.left === left && prev.width === w && prev.flip === flip && prev.origin === origin
-        ? prev
-        : { top, left, width: w, flip, origin }
-    );
-  }, [anchorRef, matchWidth, width]);
-
-  useLayoutEffect(() => {
-    if (present && open) place();
-  }, [present, open, place]);
-
-  useEffect(() => {
-    if (!open) return undefined;
-    const onDown = (e) => {
-      if (popRef.current?.contains(e.target) || anchorRef.current?.contains(e.target)) return;
-      onClose(false);
-    };
-    const onKey = (e) => {
-      if (e.key === 'Escape') onClose(true);
-    };
-    document.addEventListener('pointerdown', onDown);
-    document.addEventListener('keydown', onKey);
-    window.addEventListener('resize', place);
-    window.addEventListener('scroll', place, true);
-    return () => {
-      document.removeEventListener('pointerdown', onDown);
-      document.removeEventListener('keydown', onKey);
-      window.removeEventListener('resize', place);
-      window.removeEventListener('scroll', place, true);
-    };
-  }, [open, onClose, place, anchorRef]);
-
-  if (!present || typeof document === 'undefined') return null;
-
-  const hiddenWidth = width;
-  return createPortal(
-    <div
-      ref={popRef}
-      id={id}
-      role={role}
-      aria-label={ariaLabel}
-      data-state={open ? 'open' : 'closed'}
-      className={`fixed z-[100] ${pos ? 'pop' : ''} ${className}`}
-      style={
-        pos
-          ? { top: pos.top, left: pos.left, width: pos.width, transformOrigin: pos.origin, '--pop-shift': pos.flip ? '6px' : '-6px' }
-          : { top: 0, left: 0, width: hiddenWidth, visibility: 'hidden' }
-      }
-    >
-      {children}
-    </div>,
-    document.body
-  );
-}
-
-// ── Pemilih jam ──
-function centerItem(list, v, behavior) {
-  const el = list?.querySelector(`[data-v="${v}"]`);
-  if (!el) return;
-  list.scrollTo({ top: el.offsetTop - (list.clientHeight - el.offsetHeight) / 2, behavior });
-}
-
-function TimeColumn({ label, values, value, onPick, listRef }) {
-  const onKeyDown = (e) => {
-    const i = values.indexOf(value);
-    let n;
-    if (e.key === 'ArrowDown') n = Math.min(values.length - 1, i + 1);
-    else if (e.key === 'ArrowUp') n = Math.max(0, i - 1);
-    else if (e.key === 'Home') n = 0;
-    else if (e.key === 'End') n = values.length - 1;
-    else return;
-    e.preventDefault();
-    onPick(values[n]);
-    requestAnimationFrame(() =>
-      listRef.current?.querySelector(`[data-v="${values[n]}"]`)?.focus({ preventScroll: true })
-    );
-  };
-
-  return (
-    <div className="min-w-0 flex-1">
-      <p className="mb-1 text-center text-sm text-[var(--text-muted)]">{label}</p>
-      <div
-        ref={listRef}
-        role="listbox"
-        aria-label={label}
-        onKeyDown={onKeyDown}
-        className="relative h-52 overflow-y-auto overscroll-contain [mask-image:linear-gradient(to_bottom,transparent,#000_22%,#000_78%,transparent)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      >
-        <div className="space-y-0.5 px-1" style={{ paddingBlock: 84 }}>
-          {values.map((v) => {
-            const sel = v === value;
-            return (
-              <button
-                key={v}
-                type="button"
-                role="option"
-                aria-selected={sel}
-                data-v={v}
-                tabIndex={sel ? 0 : -1}
-                onClick={() => onPick(v)}
-                className={`flex h-10 w-full items-center justify-center rounded-xl text-[15px] tabular-nums outline-none transition-[background-color,color,transform] duration-200 focus-visible:ring-2 focus-visible:ring-[color:var(--royal-300)] active:scale-95 motion-reduce:transition-none ${sel
-                  ? 'bg-[var(--royal-600)] font-semibold text-[var(--text-inverse)]'
-                  : 'text-[var(--text-main)] hover:bg-[var(--surface-muted)]'
-                  }`}
-              >
-                {v}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function TimePanel({ value, onChange, onDone }) {
-  const [hh, mm] = /^\d{2}:\d{2}$/.test(value || '') ? value.split(':') : ['00', '00'];
-  const hourRef = useRef(null);
-  const minRef = useRef(null);
-  const mounted = useRef(false);
-
-  useLayoutEffect(() => {
-    const behavior = mounted.current && !prefersReducedMotion() ? 'smooth' : 'auto';
-    centerItem(hourRef.current, hh, behavior);
-    centerItem(minRef.current, mm, behavior);
-    mounted.current = true;
-  }, [hh, mm]);
-
-  // Fokus ke jam terpilih setelah popover terlihat (supaya keyboard langsung bisa dipakai)
-  useEffect(() => {
-    const r = requestAnimationFrame(() =>
-      hourRef.current?.querySelector('[aria-selected="true"]')?.focus({ preventScroll: true })
-    );
-    return () => cancelAnimationFrame(r);
-  }, []);
-
-  return (
-    <div className="p-4">
-      <div className="flex items-baseline justify-center gap-1 pb-3 text-4xl font-semibold tracking-tight text-[var(--text-main)] tabular-nums">
-        <span key={`h${hh}`} className="tick">{hh}</span>
-        <span className="text-[var(--text-muted-alt)]">:</span>
-        <span key={`m${mm}`} className="tick">{mm}</span>
-        <span className="ml-2 text-sm font-medium tracking-normal text-[var(--text-muted)]">WIB</span>
-      </div>
-
-      <div className="flex gap-2">
-        <TimeColumn label="Jam" values={HOURS} value={hh} onPick={(v) => onChange(`${v}:${mm}`)} listRef={hourRef} />
-        <TimeColumn label="Menit" values={MINUTES} value={mm} onPick={(v) => onChange(`${hh}:${v}`)} listRef={minRef} />
-      </div>
-
-      <div className="mt-3 flex items-center justify-between border-t border-[var(--border-default)] pt-3">
-        <button
-          type="button"
-          onClick={() => onChange(nowHHMM())}
-          className={`group inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-[var(--royal-600)] transition-all duration-200 hover:bg-[var(--royal-50)] active:scale-95 motion-reduce:transition-none ${focusRing}`}
-        >
-          <Clock className={`h-4 w-4 ${ICON_HOVER}`} aria-hidden="true" />
-          Sekarang
-        </button>
-        <button
-          type="button"
-          onClick={onDone}
-          className={`rounded-xl bg-[var(--royal-600)] px-5 py-2 text-sm font-semibold text-[var(--text-inverse)] transition-all duration-200 hover:bg-[var(--royal-700)] active:scale-95 motion-reduce:transition-none ${focusRing}`}
-        >
-          Selesai
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function TimeField({ id, value, onChange, disabled = false }) {
-  const [open, setOpen] = useState(false);
-  const trigRef = useRef(null);
-  const close = useCallback((refocus) => {
-    setOpen(false);
-    if (refocus) trigRef.current?.focus();
-  }, []);
-
-  return (
-    <>
-      <button
-        ref={trigRef}
-        id={id}
-        type="button"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls={`${id}-panel`}
-        aria-label="Jam di struk"
-        disabled={disabled}
-        onClick={() => setOpen((o) => !o)}
-        className={`${triggerBase} ${open ? triggerOpen : ''}`}
-      >
-        <Clock className={`h-4 w-4 shrink-0 text-[var(--royal-600)] ${ICON_HOVER}`} aria-hidden="true" />
-        <span className="flex-1 tabular-nums">{value || '--:--'}</span>
-        <ChevronDown
-          className={`h-4 w-4 shrink-0 text-[var(--text-muted)] transition-transform duration-300 ${EASE} motion-reduce:transition-none ${open ? 'rotate-180' : ''}`}
-          aria-hidden="true"
-        />
-      </button>
-      <Popover
-        open={open}
-        anchorRef={trigRef}
-        onClose={close}
-        width={288}
-        role="dialog"
-        id={`${id}-panel`}
-        ariaLabel="Pilih jam"
-        className={popSurface}
-      >
-        <TimePanel value={value} onChange={onChange} onDone={() => close(true)} />
-      </Popover>
-    </>
-  );
-}
-
-const glassCard =
-  'rounded-2xl bg-[var(--glass-subtle)] border border-[var(--glass-border)] backdrop-blur-xl shadow-[var(--shadow-glass-card)]';
-
 function buildFormFromProof(proof) {
   const draft = proof?.draft || {};
   const extraction = proof?.extraction || {};
@@ -734,6 +661,100 @@ const HERO_CARD_ORBS = [
   { className: '-bottom-6 left-[34%] h-20 w-20', fillClass: 'bg-[var(--glass-line)]', depth: 1.3, alpha: 0.5, drift: 'b', dur: 17, phase: 2, delay: 640 },
 ];
 
+function CategorySelect({ id, ariaLabel, value, onChange, options, disabled, className }) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef(null);
+  const listRef = useRef(null);
+  const triggerRef = useRef(null);
+  const listId = useId();
+  const current = options.find((o) => o === value) ?? options[0];
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const list = listRef.current;
+    list?.querySelector('[aria-selected="true"]')?.focus({ preventScroll: true });
+    list?.scrollIntoView({ block: 'nearest' });
+    const onDown = (e) => {
+      if (!rootRef.current?.contains(e.target)) setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown, true);
+    return () => document.removeEventListener('mousedown', onDown, true);
+  }, [open]);
+
+  const close = () => {
+    setOpen(false);
+    triggerRef.current?.focus();
+  };
+
+  const onKeyDown = (e) => {
+    if (e.key === 'Tab') return setOpen(false);
+    if (e.key === 'Escape' && open) {
+      e.preventDefault();
+      e.stopPropagation();
+      return close();
+    }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return undefined;
+    e.preventDefault();
+    if (!open) return setOpen(true);
+    const items = [...listRef.current.querySelectorAll('[role="option"]')];
+    const step = e.key === 'ArrowDown' ? 1 : -1;
+    items[(items.indexOf(document.activeElement) + step + items.length) % items.length]?.focus();
+    return undefined;
+  };
+
+  return (
+    <div ref={rootRef} className="relative" onKeyDown={onKeyDown}>
+      <button
+        id={id}
+        ref={triggerRef}
+        type="button"
+        disabled={disabled}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        aria-label={ariaLabel}
+        onClick={() => !disabled && setOpen((v) => !v)}
+        className={`${className} flex cursor-pointer items-center justify-between gap-2 text-left disabled:cursor-not-allowed disabled:opacity-60 ${open ? '!border-[color:var(--royal-500)] ring-2 ring-[color:var(--royal-300)]' : ''}`}
+      >
+        <span className="truncate">{current}</span>
+        <ChevronDown
+          className={`h-4 w-4 shrink-0 text-[var(--text-muted)] transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`}
+          aria-hidden="true"
+        />
+      </button>
+      {open && (
+        <div
+          ref={listRef}
+          id={listId}
+          role="listbox"
+          aria-label={ariaLabel}
+          className="arc-rise absolute inset-x-0 z-30 mt-1.5 max-h-60 overflow-y-auto rounded-lg border border-[var(--border-default)] bg-[var(--surface-card)] p-1 shadow-[0_16px_36px_-14px_rgba(15,23,42,0.22)]"
+        >
+          {options.map((opt) => (
+            <button
+              key={opt}
+              type="button"
+              role="option"
+              aria-selected={opt === current}
+              onClick={() => {
+                onChange(opt);
+                close();
+              }}
+              className={`flex w-full cursor-pointer items-center justify-between rounded-md px-2.5 py-2 text-left text-sm transition-colors ${opt === current
+                ? 'bg-[var(--royal-50)] font-medium text-[var(--royal-700)]'
+                : 'text-[var(--text-main)] hover:bg-[var(--surface-muted)]'
+                }`}
+            >
+              <span className="truncate">{opt}</span>
+              {opt === current && <Check className="h-3.5 w-3.5 shrink-0 text-[var(--royal-600)]" aria-hidden="true" />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function OcrConfirmationPage({
   initialCapture = null,
   transactions = [],
@@ -757,6 +778,25 @@ export default function OcrConfirmationPage({
   const [zoomOpen, setZoomOpen] = useState(false);
   const [historyProofUrl, setHistoryProofUrl] = useState('');
   const [extraCategories, setExtraCategories] = useState([]);
+  // baris menciut dulu, baru dibuang dari state
+  const removeCategoryRow = (row, idx) => {
+    if (row.dataset.leaving) return;
+    const remove = () => setExtraCategories((prev) => prev.filter((_, i) => i !== idx));
+    if (!row.animate || prefersReducedMotion()) return remove();
+    row.dataset.leaving = 'true';
+    const exit = row.animate(
+      [
+        { opacity: 1, height: `${row.offsetHeight}px`, marginTop: getComputedStyle(row).marginTop },
+        { opacity: 0, height: '0px', marginTop: '0px', transform: 'translateX(12px)' },
+      ],
+      { duration: 200, easing: 'ease-in', fill: 'forwards' }
+    );
+    exit.onfinish = () => {
+      flushSync(remove);
+      delete row.dataset.leaving;
+      exit.cancel();
+    };
+  };
   const [editingId, setEditingId] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
@@ -1102,7 +1142,7 @@ export default function OcrConfirmationPage({
                   </p>
                 </div>
                 <p className="mt-2 break-words text-[clamp(1.125rem,1.8vw,1.75rem)] font-semibold tabular-nums tracking-tight">
-                  {hasAmount ? formatRupiah(amountNumber) : 'Rp —'}
+                  {hasAmount ? formatRupiah(amountNumber) : 'Rp â€”'}
                 </p>
                 <div className="mt-auto pt-3 flex justify-between gap-3 text-xs tabular-nums text-[color:var(--glass-text-soft)]">
                   <span className="flex min-w-0 items-center gap-1">
@@ -1226,7 +1266,7 @@ export default function OcrConfirmationPage({
               <div className="group grid place-items-center gap-3 py-10 text-center sm:py-16">
                 <ImageOff className={`h-6 w-6 text-[var(--text-muted)] ${ICON_HOVER}`} aria-hidden="true" />
                 <p className="text-[13px] font-medium text-[var(--text-main)] sm:text-sm">
-                  {uploading ? 'Sedang membaca bukti dengan OCR…' : 'Belum ada foto bukti'}
+                  {uploading ? 'Sedang membaca bukti dengan OCRâ€¦' : 'Belum ada foto bukti'}
                 </p>
                 {!uploading && (
                   <button
@@ -1311,15 +1351,17 @@ export default function OcrConfirmationPage({
                 Nama pelanggan
               </label>
               <GlowField>
-                <input
+                <Input
                   id="ocr-title"
                   type="text"
+                  spellCheck={false}
                   value={formData.title}
                   onChange={set('title')}
                   disabled={saved}
                   placeholder="Contoh: Budi Santoso"
                   className={`${field} max-sm:text-base`}
                 />
+                <TypingCaret value={formData.title} />
               </GlowField>
             </div>
 
@@ -1335,9 +1377,10 @@ export default function OcrConfirmationPage({
                   >
                     Rp
                   </span>
-                  <input
+                  <Input
                     id="ocr-amount"
                     type="text"
+                    spellCheck={false}
                     inputMode="numeric"
                     required
                     value={
@@ -1352,6 +1395,7 @@ export default function OcrConfirmationPage({
                     disabled={saved}
                     className={`${field} h-12 pl-11 text-lg font-medium tabular-nums`}
                   />
+                  <TypingCaret value={formData.amount} />
                 </div>
               </GlowField>
             </div>
@@ -1363,19 +1407,15 @@ export default function OcrConfirmationPage({
                 </label>
                 <div className="flex items-center gap-2">
                   <GlowField className="min-w-0 flex-1">
-                    <select
+                    <CategorySelect
                       id="ocr-category"
+                      ariaLabel="Kategori"
                       value={formData.category || 'Fotocopy ( print hitam putih)'}
-                      onChange={set('category')}
+                      onChange={(val) => set('category')({ target: { value: val } })}
+                      options={DEFAULT_CATEGORY_OPTIONS}
                       disabled={saved}
                       className={field}
-                    >
-                      {DEFAULT_CATEGORY_OPTIONS.map((cat) => (
-                        <option key={cat} value={cat}>
-                          {cat}
-                        </option>
-                      ))}
-                    </select>
+                    />
                   </GlowField>
                   <button
                     type="button"
@@ -1383,39 +1423,34 @@ export default function OcrConfirmationPage({
                     disabled={saved}
                     title="Tambah kolom kategori"
                     aria-label="Tambah kolom kategori"
-                    className={`flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] text-[var(--royal-600)] transition-colors hover:border-[color:var(--royal-500)] hover:bg-[var(--royal-50)] ${focusRing}`}
+                    className={`group/cat flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] text-[var(--royal-600)] transition-[color,background-color,border-color,transform] active:scale-90 motion-reduce:transition-none hover:border-[color:var(--royal-500)] hover:bg-[var(--royal-50)] ${focusRing}`}
                   >
-                    <Plus className="h-4 w-4" aria-hidden="true" />
+                    <Plus className="h-4 w-4 transition-transform duration-300 group-hover/cat:rotate-90 motion-reduce:transition-none" aria-hidden="true" />
                   </button>
                 </div>
                 {extraCategories.map((catVal, idx) => (
-                  <div key={idx} className="mt-2 flex items-center gap-2">
+                  <div key={idx} className="cat-row mt-2 flex items-center gap-2">
                     <GlowField className="min-w-0 flex-1">
-                      <select
-                        aria-label={`Kategori tambahan ${idx + 1}`}
+                      <CategorySelect
+                        ariaLabel={`Kategori tambahan ${idx + 1}`}
                         value={catVal}
-                        onChange={(e) =>
-                          setExtraCategories((prev) => prev.map((v, i) => (i === idx ? e.target.value : v)))
+                        onChange={(val) =>
+                          setExtraCategories((prev) => prev.map((v, i) => (i === idx ? val : v)))
                         }
+                        options={DEFAULT_CATEGORY_OPTIONS}
                         disabled={saved}
                         className={field}
-                      >
-                        {DEFAULT_CATEGORY_OPTIONS.map((cat) => (
-                          <option key={cat} value={cat}>
-                            {cat}
-                          </option>
-                        ))}
-                      </select>
+                      />
                     </GlowField>
                     <button
                       type="button"
-                      onClick={() => setExtraCategories((prev) => prev.filter((_, i) => i !== idx))}
+                      onClick={(e) => removeCategoryRow(e.currentTarget.parentElement, idx)}
                       disabled={saved}
                       title="Hapus kategori"
                       aria-label="Hapus kategori"
-                      className={`flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] text-[var(--cash-out)] transition-colors hover:bg-[var(--cash-out-light)] ${focusRing}`}
+                      className={`group/cat flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] text-[var(--cash-out)] transition-[color,background-color,border-color,transform] active:scale-90 motion-reduce:transition-none hover:bg-[var(--cash-out-light)] ${focusRing}`}
                     >
-                      <X className="h-4 w-4" aria-hidden="true" />
+                      <X className="h-4 w-4 transition-transform duration-300 group-hover/cat:rotate-90 motion-reduce:transition-none" aria-hidden="true" />
                     </button>
                   </div>
                 ))}
@@ -1436,14 +1471,16 @@ export default function OcrConfirmationPage({
                 Keterangan
               </label>
               <GlowField>
-                <input
+                <Input
                   id="ocr-notes"
                   type="text"
+                  spellCheck={false}
                   value={formData.notes}
                   onChange={set('notes')}
                   disabled={saved}
                   className={`${field} max-sm:text-base`}
                 />
+                <TypingCaret value={formData.notes} />
               </GlowField>
             </div>
 
@@ -1626,7 +1663,7 @@ export default function OcrConfirmationPage({
             <button
               type="button"
               onClick={() => setProofOpen(false)}
-              className={`rounded-xl bg-[var(--royal-600)] px-5 py-2 text-sm font-semibold text-[var(--text-inverse)] transition-all duration-200 hover:bg-[var(--royal-700)] active:scale-95 motion-reduce:transition-none ${focusRing}`}
+              className={`rounded-xl bg-[var(--royal-600)] px-5 py-2 text-sm font-semibold text-[var(--text-inverse)] transition-all duration-200 hover:bg-[var(--royal-500)] active:scale-95 motion-reduce:transition-none ${focusRing}`}
             >
               Selesai
             </button>
@@ -1660,7 +1697,7 @@ export default function OcrConfirmationPage({
             )}
             <p role="status" className="flex items-center justify-center gap-2 py-1 text-center text-xs font-medium text-[var(--royal-600)]">
               <ScanText className="h-4 w-4 animate-pulse" aria-hidden="true" />
-              Sedang membaca bukti dengan OCR…
+              Sedang membaca bukti dengan OCRâ€¦
             </p>
           </div>
         ) : proofData ? (
@@ -1728,80 +1765,70 @@ export default function OcrConfirmationPage({
           <PairPhonePanel isShiftActive={isShiftActive} onStatusChange={setPairConnected} />
         </Modal>
       )}
-      {deleteTarget &&
-        createPortal(
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Konfirmasi hapus transaksi"
-            onClick={() => !deleting && setDeleteTarget(null)}
-            className="modal-backdrop-smooth fixed inset-0 z-50 flex items-center justify-center bg-transparent p-4 backdrop-blur-[2px]"
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-sm rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)] p-5 shadow-xl space-y-4"
-            >
-              <div className="space-y-1">
-                <h3 className="text-base font-semibold text-[var(--text-main)]">Hapus transaksi ini?</h3>
-                <p className="text-xs text-[var(--text-muted)]">
-                  Transaksi <span className="font-semibold text-[var(--text-main)]">{deleteTarget.title || deleteTarget.category}</span> sebesar{' '}
-                  <span className="font-semibold text-[var(--text-main)]">{formatRupiah(deleteTarget.amount)}</span> akan dihapus permanen dari database.
-                </p>
-              </div>
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  disabled={deleting}
-                  onClick={() => setDeleteTarget(null)}
-                  className={`h-9 cursor-pointer rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] px-3.5 text-xs font-medium text-[var(--text-main)] hover:bg-[var(--surface-muted)] ${focusRing}`}
-                >
-                  Batal
-                </button>
-                <button
-                  type="button"
-                  disabled={deleting}
-                  onClick={handleConfirmDelete}
-                  className={`h-9 cursor-pointer rounded-xl bg-[var(--cash-out)] px-3.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-60 ${focusRing}`}
-                >
-                  {deleting ? 'Menghapus...' : 'Hapus'}
-                </button>
-              </div>
+      <AnimatedModal
+        open={Boolean(deleteTarget)}
+        onClose={() => !deleting && setDeleteTarget(null)}
+        ariaLabel="Konfirmasi hapus transaksi"
+        panelClassName="w-full max-w-sm rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)] p-5 shadow-xl space-y-4"
+      >
+        {deleteTarget && (
+          <>
+            <div className="space-y-1">
+              <h3 className="text-base font-semibold text-[var(--text-main)]">Hapus transaksi ini?</h3>
+              <p className="text-xs text-[var(--text-muted)]">
+                Transaksi <span className="font-semibold text-[var(--text-main)]">{deleteTarget.title || deleteTarget.category}</span> sebesar{' '}
+                <span className="font-semibold text-[var(--text-main)]">{formatRupiah(deleteTarget.amount)}</span> akan dihapus permanen dari database.
+              </p>
             </div>
-          </div>,
-          document.body,
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setDeleteTarget(null)}
+                className={`h-9 cursor-pointer rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] px-3.5 text-xs font-medium text-[var(--text-main)] hover:bg-[var(--surface-muted)] ${focusRing}`}
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={handleConfirmDelete}
+                className={`h-9 cursor-pointer rounded-xl bg-[var(--cash-out)] px-3.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-60 ${focusRing}`}
+              >
+                {deleting ? 'Menghapus...' : 'Hapus'}
+              </button>
+            </div>
+          </>
         )}
-      {zoomOpen && (historyProofUrl || proofImageSrc) &&
-        createPortal(
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Pratinjau bukti pembayaran"
-            onClick={() => {
-              setZoomOpen(false);
-              setHistoryProofUrl('');
-            }}
-            className="modal-backdrop-smooth fixed inset-0 z-50 flex items-center justify-center bg-transparent p-4 backdrop-blur-[2px]"
-          >
-            <button
-              type="button"
-              onClick={() => {
-                setZoomOpen(false);
-                setHistoryProofUrl('');
-              }}
-              aria-label="Tutup pratinjau"
-              className={`absolute top-4 right-4 flex h-10 w-10 cursor-pointer items-center justify-center rounded-full bg-white/15 text-white transition-colors hover:bg-white/25 ${focusRing}`}
-            >
-              <X className="h-5 w-5" aria-hidden="true" />
-            </button>
-            <img
-              src={historyProofUrl || proofImageSrc}
-              alt="Bukti pembayaran diperbesar"
-              onClick={(e) => e.stopPropagation()}
-              className="max-h-[88vh] max-w-[92vw] rounded-2xl bg-[var(--surface-card)] object-contain shadow-2xl"
-            />
-          </div>,
-          document.body,
+      </AnimatedModal>
+      <AnimatedModal
+        open={Boolean(zoomOpen && (historyProofUrl || proofImageSrc))}
+        onClose={() => {
+          setZoomOpen(false);
+          setHistoryProofUrl('');
+        }}
+        ariaLabel="Pratinjau bukti pembayaran"
+        panelClassName="relative flex items-center justify-center bg-transparent !shadow-none"
+      >
+        <button
+          type="button"
+          onClick={() => {
+            setZoomOpen(false);
+            setHistoryProofUrl('');
+          }}
+          aria-label="Tutup pratinjau"
+          className={`fixed top-4 right-4 flex h-10 w-10 cursor-pointer items-center justify-center rounded-full bg-white/15 text-white transition-colors hover:bg-white/25 ${focusRing}`}
+        >
+          <X className="h-5 w-5" aria-hidden="true" />
+        </button>
+        {(historyProofUrl || proofImageSrc) && (
+          <img
+            src={historyProofUrl || proofImageSrc}
+            alt="Bukti pembayaran diperbesar"
+            className="max-h-[88vh] max-w-[92vw] rounded-2xl bg-[var(--surface-card)] object-contain shadow-2xl"
+          />
         )}
+      </AnimatedModal>
     </div>
   );
 }
