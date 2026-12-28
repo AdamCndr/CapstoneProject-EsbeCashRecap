@@ -13,6 +13,8 @@ function createPatchPool(oldRow) {
       if (trimmed.startsWith('BEGIN') || trimmed.startsWith('COMMIT') || trimmed.startsWith('ROLLBACK')) {
         return { rowCount: 0, rows: [] };
       }
+
+      
       if (trimmed.includes('FOR UPDATE OF t')) {
         return { rowCount: 1, rows: [oldRow] };
       }
