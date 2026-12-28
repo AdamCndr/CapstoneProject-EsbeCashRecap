@@ -684,7 +684,11 @@ class TransactionService {
       const oldDateStr = oldRow.transaction_date instanceof Date
         ? oldRow.transaction_date.toISOString().slice(0, 10)
         : String(oldRow.transaction_date || '').slice(0, 10);
-      const finalDate = payload.transaction_date !== undefined ? String(payload.transaction_date).slice(0, 10) : oldDateStr;
+      const finalDate = payload.transaction_date !== undefined
+        ? (payload.transaction_date instanceof Date
+            ? payload.transaction_date.toISOString().slice(0, 10)
+            : String(payload.transaction_date).slice(0, 10))
+        : oldDateStr;
       const oldTimeStr = String(oldRow.transaction_time || '').slice(0, 8);
       const finalTime = payload.transaction_time !== undefined ? String(payload.transaction_time).slice(0, 8) : oldTimeStr;
       const finalPaymentMethod = payload.payment_method !== undefined

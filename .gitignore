@@ -10,6 +10,7 @@ Thumbs.db
 .worktrees/
 .superpowers/
 frontend/dist/
+AGENTS.md
 
 # AI OCR - Environment, Kredensial & Data Sensitif
 ai_ocr/.env

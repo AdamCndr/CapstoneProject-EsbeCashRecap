@@ -116,7 +116,7 @@ function GlowField({ radius = '0.75rem', className = '', press = false, children
 const DEFAULT_CATEGORY_OPTIONS = [
   'Fotocopy ( print hitam putih)',
   'Print Warna',
-  'jilid',
+  'Jilid',
   'ATK',
   'Materai',
 ];

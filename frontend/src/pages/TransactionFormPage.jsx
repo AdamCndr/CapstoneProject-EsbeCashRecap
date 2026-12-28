@@ -60,7 +60,7 @@ const METHOD_OPTIONS = [
 const DEFAULT_CATEGORY_OPTIONS = [
   { value: 'Fotocopy ( print hitam putih)', label: 'Fotocopy ( print hitam putih)' },
   { value: 'Print Warna', label: 'Print Warna' },
-  { value: 'jilid', label: 'jilid' },
+  { value: 'Jilid', label: 'Jilid' },
   { value: 'ATK', label: 'ATK' },
   { value: 'Materai', label: 'Materai' }
 ];

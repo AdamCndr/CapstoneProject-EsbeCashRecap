@@ -184,7 +184,7 @@ export const CATEGORY_ID_BY_NAME = {
   'Jasa Fotokopi': 1,
   'Fotocopy ( print hitam putih)': 1,
   'Print Warna': 1,
-  jilid: 1,
+  Jilid: 1,
   'Percetakan & ATK': 2,
   ATK: 2,
   Materai: 2,
