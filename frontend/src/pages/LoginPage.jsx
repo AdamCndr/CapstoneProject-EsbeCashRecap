@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Input } from '../components/ui';
 import { ArrowLeft, ChevronDown, Clock, Eye, EyeOff, Lock, ShieldCheck, User, WifiOff } from 'lucide-react';
 import { Notice } from '../lib/ui';
 import { shiftHours } from '../lib/uiData';
@@ -253,19 +254,62 @@ const LOGIN_CSS = `
 @keyframes rail-in { from { opacity: 0; transform: translateX(12px) scaleY(0.5); } }
 @keyframes logo-in { from { opacity: 0; transform: translateX(-10px); } }
 
+/* Textbox idle: ikon "bernapas" pelan selama field tidak difokus. */
+.field:not(:focus-within) > svg { animation: field-idle 3.6s ease-in-out infinite; }
+@keyframes field-idle { 50% { opacity: 0.45; } }
+
 @media (prefers-reduced-motion: reduce) {
+  .field > svg { animation: none !important; }
   .rv, .rv-word { opacity: 1 !important; transform: none !important; transition: none !important; }
   .in-up, .in-fade, .in-pop, .in-swap, .in-line-l, .in-line-r, .in-collapse,
   .rail-strip, .logo-in, .orbs-in { animation: none !important; }
 }
 `;
 
+// Efek hover & klik textbox, sama dengan form transaksi.
+const GLOW_CSS = `
+.glow-pill{position:relative;isolation:isolate;border-radius:var(--pr,.75rem)}
+@property --gr{syntax:'<length>';inherits:false;initial-value:150px}
+.glow-pill::before,.glow-pill::after{content:'';position:absolute;inset:0;pointer-events:none;border-radius:inherit;opacity:0;transition:opacity 220ms ease}
+.glow-pill::before{z-index:-1;background:radial-gradient(90px circle at var(--gx,50%) var(--gy,50%),color-mix(in srgb,var(--royal-500) 55%,transparent),transparent 70%);filter:blur(7px)}
+.glow-pill::after{--gr:150px;z-index:2;padding:1px;transition:opacity 220ms ease,padding 300ms ease,--gr 1200ms cubic-bezier(.3,.7,.3,1);background:radial-gradient(var(--gr) circle at var(--gx,50%) var(--gy,50%),var(--royal-500) calc(var(--gr)*.4),color-mix(in srgb,var(--royal-400) 45%,transparent) calc(var(--gr)*.62),transparent calc(var(--gr)*.8));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);mask-composite:exclude}
+.glow-pill:hover::before{opacity:.55}
+.glow-pill:hover::after{opacity:1}
+.glow-field:focus-within::after{opacity:1;--gr:calc(var(--gd,3000px)*2.6);padding:2px}
+.glow-field input:focus{border:1px solid transparent!important;box-shadow:none!important;outline:none!important}
+.glow-pill input{display:block}
+.glow-pill input{background-color:#fff!important;border-radius:var(--pr,.75rem)!important}
+.glow-pill input:not(:focus){border:1px solid var(--border-default)!important;box-shadow:none!important}
+@media (hover:none){.glow-pill::before,.glow-pill:not(.glow-field:focus-within)::after{display:none}}
+@media (prefers-reduced-motion:reduce){.glow-pill::before,.glow-pill::after{transition:none}}
+`;
+
+function trackGlow(e) {
+  const el = e.currentTarget;
+  // Saat fokus, titik pusat dikunci di titik klik supaya stroke penuh tidak bergeser mengikuti kursor.
+  if (el.matches('.glow-field:focus-within')) return;
+  const r = el.getBoundingClientRect();
+  el.style.setProperty('--gx', `${e.clientX - r.left}px`);
+  el.style.setProperty('--gy', `${e.clientY - r.top}px`);
+}
+
+// Klik: simpan titik klik + jarak ke sudut terjauh, supaya glow mengembang sampai menutup SELURUH keliling pill (full stroke).
+function pressGlow(e) {
+  const el = e.currentTarget;
+  const r = el.getBoundingClientRect();
+  const x = e.clientX - r.left;
+  const y = e.clientY - r.top;
+  el.style.setProperty('--gx', `${x}px`);
+  el.style.setProperty('--gy', `${y}px`);
+  el.style.setProperty('--gd', `${Math.hypot(Math.max(x, r.width - x), Math.max(y, r.height - y))}px`);
+}
+
 const focusRing =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--royal-500)]';
 
 // Input & tombol mengikuti gaya LoginPage.tsx (tinggi 44/48px, radius 8/12px)
 const inputBase =
-  'w-full min-h-12 rounded-xl border border-[var(--border-default)] bg-[var(--surface-muted)] py-2.5 pr-4 pl-11 text-base sm:text-[14px] text-[var(--text-main)] placeholder:text-[var(--text-muted)] transition-all hover:border-[var(--border-strong)] focus:border-[var(--royal-500)] focus:bg-white focus:ring-4 focus:ring-[var(--royal-100)] focus:outline-none';
+  'w-full min-h-12 rounded-xl border border-[var(--border-default)] bg-[var(--surface-muted)] py-2.5 pr-4 pl-11 text-base sm:text-[14px] text-[var(--text-main)] caret-[#1d4ed8] placeholder:text-[var(--text-muted)] focus:outline-none';
 
 const primaryBtn = `relative flex w-full min-h-12 items-center justify-center gap-2 rounded-xl bg-[var(--royal-700)] px-4 py-3 text-[15px] font-semibold text-[var(--text-inverse)] shadow-[0_12px_24px_-12px_var(--royal-700)] transition-all duration-200 enabled:hover:-translate-y-0.5 enabled:hover:shadow-[0_16px_28px_-12px_var(--royal-700)] enabled:hover:brightness-110 enabled:active:translate-y-0 enabled:active:scale-[0.99] motion-reduce:transform-none disabled:cursor-not-allowed disabled:opacity-60 ${focusRing}`;
 
@@ -279,6 +323,190 @@ const subscribeOnlineStatus = (callback) => {
     window.removeEventListener('offline', callback);
   };
 };
+
+const prefersReducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+// Klik link: garis tegas melebar dari tengah lalu memudar, teks sedikit menekan.
+function animateLinkClick(link) {
+  if (prefersReducedMotion()) return;
+  link.querySelector('[data-click-line]')?.animate?.(
+    [
+      { transform: 'scaleX(0)', opacity: 1 },
+      { transform: 'scaleX(1)', opacity: 1, offset: 0.6 },
+      { transform: 'scaleX(1)', opacity: 0 },
+    ],
+    { duration: 600, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+  );
+  link.firstElementChild?.animate?.(
+    [{ transform: 'scale(1)' }, { transform: 'scale(0.96)' }, { transform: 'scale(1)' }],
+    { duration: 300, easing: 'ease-out' }
+  );
+}
+
+const CARET_DELAY_MS = 150; // jeda kursor setelah klik
+const CARET_FADE_MS = 200; // lama kursor memudar masuk
+
+const COPY_STYLES = [
+  'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing', 'fontKerning',
+  'fontFeatureSettings', 'fontVariantNumeric', 'textTransform',
+];
+// Tambahan untuk textarea agar pembungkusan barisnya sama persis.
+const BOX_STYLES = [
+  'boxSizing', 'lineHeight', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
+  'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth', 'borderStyle',
+  'textIndent', 'wordSpacing', 'tabSize',
+];
+
+// Kursor kustom: meluncur halus, memanjang & berpendar tiap ketikan, berkedip saat diam.
+// Harus diletakkan tepat setelah <input>/<textarea>, di dalam pembungkus "relative" yang sama.
+function TypingCaret({ value, type = 'text' }) {
+  const ref = useRef(null);
+  const previous = useRef(value);
+  const refresh = useRef(null);
+
+  useEffect(() => {
+    const caret = ref.current;
+    const input = caret?.previousElementSibling;
+    if (!input || !caret.animate || prefersReducedMotion()) return;
+    const isArea = input.tagName === 'TEXTAREA';
+    const isPassword = type === 'password';
+
+    // Elemen bayangan untuk mengukur posisi teks sebelum kursor.
+    const probe = document.createElement(isPassword ? 'input' : isArea ? 'div' : 'span');
+    const marker = document.createElement('span');
+    if (isPassword) {
+      probe.type = 'password';
+      probe.tabIndex = -1;
+      probe.autocomplete = 'off';
+      Object.assign(probe.style, { width: '0', minWidth: '0', padding: '0', border: '0' });
+    }
+    probe.setAttribute('aria-hidden', 'true');
+    Object.assign(probe.style, {
+      position: 'absolute', left: '0', top: '0', visibility: 'hidden', pointerEvents: 'none',
+      whiteSpace: isArea ? 'pre-wrap' : 'pre', overflowWrap: isArea ? 'break-word' : 'normal',
+    });
+    input.parentElement.appendChild(probe);
+
+    let frame;
+    let blink;
+    let entrance;
+
+    const place = () => {
+      const { selectionStart: start, selectionEnd: end } = input;
+      const visible = document.activeElement === input && start !== null && start === end;
+      caret.style.display = visible ? 'block' : 'none';
+      if (!visible) return;
+
+      const style = getComputedStyle(input);
+      COPY_STYLES.forEach((key) => { probe.style[key] = style[key]; });
+      const border = parseFloat(style.borderLeftWidth);
+      const height = parseFloat(style.fontSize) * 1.2;
+      const before = input.value.slice(0, start);
+      let x;
+      let y;
+
+      if (isArea) {
+        BOX_STYLES.forEach((key) => { probe.style[key] = style[key]; });
+        // lebar isi mengikuti textarea (scrollbar ikut dikurangi)
+        probe.style.width = `${input.offsetWidth - (input.offsetWidth - input.clientWidth - border - parseFloat(style.borderRightWidth))}px`;
+        probe.textContent = before;
+        marker.textContent = '\u200b';
+        probe.appendChild(marker);
+        const lineHeight = parseFloat(style.lineHeight) || height;
+        x = border + marker.offsetLeft;
+        y = parseFloat(style.borderTopWidth) + marker.offsetTop - input.scrollTop
+          + (marker.offsetHeight - height) / 2;
+        // sembunyikan jika barisnya tergulung keluar area
+        if (y < 0 || y + height > input.offsetHeight + lineHeight / 4) caret.style.display = 'none';
+      } else {
+        if (isPassword) probe.value = before;
+        else probe.textContent = before;
+        const textWidth = !before ? 0 : isPassword ? probe.scrollWidth : probe.offsetWidth;
+        const min = parseFloat(style.paddingLeft);
+        // jangan pakai clientLeft/clientWidth: pada <input>, Chromium ikut memasukkan padding
+        const max = input.offsetWidth - border - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight);
+        x = border + Math.min(Math.max(min + textWidth - input.scrollLeft, min), max);
+        y = (input.offsetHeight - height) / 2;
+      }
+
+      caret.style.height = `${height}px`;
+      caret.style.transform = `translate(${input.offsetLeft + x}px, ${input.offsetTop + y}px)`;
+    };
+
+    const update = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        place();
+        blink?.cancel();
+        blink = caret.firstElementChild.animate(
+          [{ opacity: 1 }, { opacity: 1, offset: 0.45 }, { opacity: 0.1, offset: 0.75 }, { opacity: 1 }],
+          { duration: 1100, iterations: Infinity, easing: 'ease-in-out' }
+        );
+      });
+    };
+    refresh.current = update;
+
+    // Saat baru difokus, kursor menunggu animasi klik sebentar lalu memudar masuk.
+    const fadeIn = () => {
+      entrance?.cancel();
+      entrance = caret.animate([{ opacity: 0 }, { opacity: 1 }], {
+        duration: CARET_FADE_MS, delay: CARET_DELAY_MS, easing: 'ease-out', fill: 'backwards',
+      });
+    };
+    // Kalau pengguna langsung mengetik, kursor tampil tanpa menunggu.
+    const showNow = () => entrance?.cancel();
+
+    const events = ['input', 'keyup', 'click', 'select', 'focus', 'blur', 'scroll'];
+    input.style.caretColor = 'transparent';
+    input.addEventListener('focus', fadeIn);
+    input.addEventListener('input', showNow);
+    events.forEach((name) => input.addEventListener(name, update));
+    document.addEventListener('selectionchange', update);
+    window.addEventListener('resize', update);
+    document.fonts?.ready.then(update);
+    update();
+
+    return () => {
+      refresh.current = null;
+      cancelAnimationFrame(frame);
+      blink?.cancel();
+      entrance?.cancel();
+      probe.remove();
+      input.style.caretColor = '';
+      caret.style.display = 'none';
+      input.removeEventListener('focus', fadeIn);
+      input.removeEventListener('input', showNow);
+      events.forEach((name) => input.removeEventListener(name, update));
+      document.removeEventListener('selectionchange', update);
+      window.removeEventListener('resize', update);
+    };
+  }, [type]);
+
+  useEffect(() => {
+    if (previous.current === value) return;
+    previous.current = value;
+    if (prefersReducedMotion()) return;
+    refresh.current?.(); // nilai bisa berubah dari luar (format angka, tombol nominal cepat)
+    ref.current?.firstElementChild?.animate?.(
+      [
+        { transform: 'scaleY(1)' },
+        { transform: 'scaleY(1.3)', offset: 0.35 },
+        { transform: 'scaleY(1)' },
+      ],
+      { duration: 240, easing: 'ease-out' }
+    );
+  }, [value]);
+
+  return (
+    <span
+      ref={ref}
+      aria-hidden="true"
+      className="pointer-events-none absolute left-0 top-0 hidden w-px transition-transform duration-100 ease-out"
+    >
+      <span className="block h-full w-full rounded-full bg-[var(--royal-500)]" />
+    </span>
+  );
+}
 
 export default function LoginPage({ onLoginSuccess, onReveal, onDone }) {
   const [username, setUsername] = useState('');
@@ -489,7 +717,7 @@ export default function LoginPage({ onLoginSuccess, onReveal, onDone }) {
         }`}
       style={{ background: 'var(--grad-hero)' }}
     >
-      <style>{GREETING_CSS + LOGIN_CSS}</style>
+      <style>{GREETING_CSS + LOGIN_CSS + GLOW_CSS}</style>
       <OrbStyle />
 
       <div className="absolute inset-0 overflow-y-auto">
@@ -556,12 +784,21 @@ export default function LoginPage({ onLoginSuccess, onReveal, onDone }) {
                       Aplikasi pencatatan kas harian, verifikasi struk otomatis dengan OCR, dan rekap tutup shift untuk operasional toko yang lebih akurat.
                     </p>
                     <a
-                      href="#masalah-solusi"
+                      href="#peran-pengguna"
                       data-reveal
                       style={{ '--i': 4 }}
-                      className={`rv relative mt-8 w-fit pb-2 text-sm font-semibold text-white before:absolute before:inset-x-0 before:bottom-0 before:h-px before:origin-left before:scale-x-0 before:bg-white before:transition-transform before:duration-500 before:ease-[cubic-bezier(0.22,1,0.36,1)] before:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-white/35 after:content-[''] hover:before:scale-x-100 focus-visible:before:scale-x-100 motion-reduce:before:transition-none ${focusRing}`}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        animateLinkClick(e.currentTarget);
+                        scrollToSection('peran-pengguna');
+                      }}
+                      className={`rv group/link mt-8 w-fit py-2 text-sm font-semibold text-white ${focusRing}`}
                     >
-                      Kenali Esbe Cash Recap
+                      <span className="relative block pb-1.5">
+                        Kenali Esbe Cash Recap
+                        <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-px origin-left scale-x-0 bg-white/70 transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover/link:scale-x-100 group-focus-visible/link:scale-x-100 motion-reduce:transition-none" />
+                        <span aria-hidden="true" data-click-line className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-white opacity-0" />
+                      </span>
                     </a>
                   </section>
 
@@ -633,25 +870,22 @@ export default function LoginPage({ onLoginSuccess, onReveal, onDone }) {
                     <form onSubmit={handleConfirmShift} className="space-y-4">
                       <div
                         data-testid="active-shift-card"
-                        className={`in-up flex items-center justify-between rounded-xl border p-3.5 text-left ${
-                          activeShift === 'pagi'
-                            ? 'border-[var(--amber-500)] bg-[var(--amber-50)] ring-2 ring-[var(--amber-100)]'
-                            : 'border-[var(--royal-700)] bg-[var(--royal-50)] ring-2 ring-[var(--royal-100)]'
-                        }`}
+                        className={`in-up flex items-center justify-between rounded-xl border p-3.5 text-left ${activeShift === 'pagi'
+                          ? 'border-[var(--amber-500)] bg-[var(--amber-50)] ring-2 ring-[var(--amber-100)]'
+                          : 'border-[var(--royal-700)] bg-[var(--royal-50)] ring-2 ring-[var(--royal-100)]'
+                          }`}
                         style={{ '--i': 3 }}
                       >
                         <span className="flex items-center gap-3">
                           <span
-                            className={`h-3 w-3 rounded-full ${
-                              activeShift === 'pagi' ? 'bg-[var(--shift-pagi)]' : 'bg-[var(--shift-siang)]'
-                            }`}
+                            className={`h-3 w-3 rounded-full ${activeShift === 'pagi' ? 'bg-[var(--shift-pagi)]' : 'bg-[var(--shift-siang)]'
+                              }`}
                             aria-hidden="true"
                           />
                           <span>
                             <span
-                              className={`block text-sm font-semibold ${
-                                activeShift === 'pagi' ? 'text-[var(--amber-700)]' : 'text-[var(--royal-800)]'
-                              }`}
+                              className={`block text-sm font-semibold ${activeShift === 'pagi' ? 'text-[var(--amber-700)]' : 'text-[var(--royal-800)]'
+                                }`}
                             >
                               {activeShift === 'pagi' ? 'Shift Pagi' : 'Shift Siang / Sore'}
                             </span>
@@ -711,9 +945,9 @@ export default function LoginPage({ onLoginSuccess, onReveal, onDone }) {
                         <label htmlFor="username" className="mb-1 text-sm font-medium">
                           Nama atau username
                         </label>
-                        <div className="group relative flex items-center">
+                        <div className="field group glow-pill glow-field flex items-center" onMouseMove={trackGlow} onPointerDown={pressGlow}>
                           <User size={18} strokeWidth={1.75} aria-hidden="true" className="pointer-events-none absolute left-3.5 text-[var(--text-muted)] transition-all duration-200 group-focus-within:scale-110 group-focus-within:text-[var(--royal-700)] motion-reduce:transition-none" />
-                          <input
+                          <Input
                             id="username"
                             type="text"
                             required
@@ -729,6 +963,7 @@ export default function LoginPage({ onLoginSuccess, onReveal, onDone }) {
                             aria-describedby="username-hint"
                             className={inputBase}
                           />
+                          <TypingCaret value={username} type="text" />
                         </div>
                         <p id="username-hint" className="mt-1 text-xs text-[var(--text-muted)]">
                           Bisa username, nama lengkap, atau sebagian nama.
@@ -739,9 +974,10 @@ export default function LoginPage({ onLoginSuccess, onReveal, onDone }) {
                         <label htmlFor="password" className="mb-1 text-sm font-medium">
                           Password
                         </label>
-                        <div className="group relative flex items-center">
+                        <div className="field group glow-pill glow-field flex items-center" onMouseMove={trackGlow} onPointerDown={pressGlow}>
                           <Lock size={18} strokeWidth={1.75} aria-hidden="true" className="pointer-events-none absolute left-3.5 text-[var(--text-muted)] transition-all duration-200 group-focus-within:scale-110 group-focus-within:text-[var(--royal-700)] motion-reduce:transition-none" />
-                          <input
+                          <Input
+                            spellCheck={false}
                             id="password"
                             type={showPassword ? 'text' : 'password'}
                             required
@@ -753,6 +989,7 @@ export default function LoginPage({ onLoginSuccess, onReveal, onDone }) {
                             placeholder="Masukkan password"
                             className={`${inputBase} pr-12`}
                           />
+                          <TypingCaret value={password} type={showPassword ? 'text' : 'password'} />
                           <button
                             type="button"
                             onClick={() => setShowPassword((v) => !v)}

@@ -670,15 +670,16 @@ export default function Navbar({
             <div ref={shellRef} className="h-full w-full" style={{ background: GRADIENT }} />
           </div>
 
-          {/* Brand */}
+          {/* Brand: tinggi tetap (h-11) supaya menu tidak naik-turun saat toggle.
+              Collapse: logo di tengah (ml-2). Expand: tepi kiri logo sejajar dengan ikon menu (22px). */}
           <div
-            className="hidden items-end gap-1 lg:mb-8 lg:flex lg:gap-0 lg:pl-2 motion-reduce:!transition-none"
+            className="hidden h-11 shrink-0 items-center lg:mb-8 lg:flex motion-reduce:!transition-none"
             style={reveal(0)}
           >
             <span
               role="img"
-              aria-label="Logo Esbe Cash Recap"
-              className={`block h-11 w-20 shrink-0 bg-white transition-transform duration-500 ${EASE_OUT} hover:scale-105 active:scale-95 motion-reduce:transform-none`}
+              aria-label="Esbe"
+              className={`block shrink-0 bg-white transition-[width,height,margin] duration-[480ms] ${EASE} motion-reduce:transition-none ${expanded ? 'ml-[1.375rem] h-11 w-20' : 'ml-2 h-8 w-12'}`}
               style={{
                 WebkitMaskImage: 'url(/logo-esbe.png)',
                 maskImage: 'url(/logo-esbe.png)',
@@ -686,14 +687,15 @@ export default function Navbar({
                 maskSize: 'contain',
                 WebkitMaskRepeat: 'no-repeat',
                 maskRepeat: 'no-repeat',
-                WebkitMaskPosition: 'left bottom',
-                maskPosition: 'left bottom'
+                WebkitMaskPosition: expanded ? 'left center' : 'center',
+                maskPosition: expanded ? 'left center' : 'center'
               }}
             />
-
-            <div className={`leading-none ${LABEL_BASE} ${expanded ? LABEL_ON : LABEL_OFF} lg:pl-2`}>
-              <span className="text-lg font-semibold tracking-tight text-white">Cash Recap</span>
-            </div>
+            <span
+              className={`-mb-px self-end text-[23px] font-semibold leading-[1.3] tracking-tight text-white ${LABEL_BASE} ${expanded ? LABEL_ON : LABEL_OFF}`}
+            >
+              Cash Recap
+            </span>
           </div>
 
           {/* Menu */}

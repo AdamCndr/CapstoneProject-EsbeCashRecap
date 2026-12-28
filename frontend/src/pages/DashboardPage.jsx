@@ -1,5 +1,4 @@
 import { useState, useMemo, useEffect, useLayoutEffect, useRef, useId, useCallback } from 'react';
-import { createPortal } from 'react-dom';
 import {
   ArrowDown,
   ArrowDownLeft,
@@ -7,12 +6,9 @@ import {
   ArrowUp,
   ArrowUpDown,
   ArrowUpRight,
-  CalendarDays,
   Check,
   Clock,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   ExternalLink,
   Eye,
   History,
@@ -33,6 +29,8 @@ import { useOrbParallax, useOrbPulse } from '../hooks/useOrbEffects';
 import { useSmoothResize } from '../hooks/useSmoothResize';
 import AnimatedModal from '../components/ui/AnimatedModal';
 import { isTransactionOnDate } from '../lib/sessionFilters';
+import { prefersReducedMotion } from '../lib/motion';
+import { DateField, FloatingPanel, Input, SegmentedControl } from '../components/ui';
 
 // ── Animasi masuk halaman (selaras dengan Header: EASE_OUT + stagger) ─────────
 const EASE_OUT = 'cubic-bezier(0.22, 1, 0.36, 1)';
@@ -40,8 +38,6 @@ const BASE_DELAY = 150; // hero mulai tepat saat notch Header sedang turun
 const STAGGER = 70;
 const ENTER_MS = 700;
 const SETTLE_MS = BASE_DELAY + 10 * STAGGER + ENTER_MS + 300; // setelah ini style animasi dilepas
-const prefersReducedMotion = () =>
-  typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 // Warna background kontrol hero mengikuti token latar aplikasi.
 const PAGE_BG = 'var(--surface-app)';
@@ -126,399 +122,13 @@ function CardHeader({ title, hint, right }) {
   );
 }
 
-// ── Popover melayang (portal) — dipakai dropdown tanggal & filter kolom ──────
-// Tetap ter-mount saat animasi keluar, jadi buka/tutup mulus (tanpa lompat).
-function FloatingPanel({ open, anchorRef, onClose, children, className = '', matchWidth = false, panelId, role, ariaLabel }) {
-  const panelRef = useRef(null);
-  const [mounted, setMounted] = useState(open);
-  const [shown, setShown] = useState(open);
-  const [pos, setPos] = useState(null);
-  const [panelTarget, setPanelTarget] = useState(open);
-  if (panelTarget !== open) {
-    setPanelTarget(open);
-    if (open) setMounted(true);
-    else setShown(false);
-  }
-
-  useEffect(() => {
-    if (open) {
-      let r2;
-      const r1 = requestAnimationFrame(() => { r2 = requestAnimationFrame(() => setShown(true)); });
-      return () => { cancelAnimationFrame(r1); cancelAnimationFrame(r2); };
-    }
-    if (!mounted) return undefined;
-    const t = setTimeout(() => { setMounted(false); setPos(null); }, 200);
-    return () => clearTimeout(t);
-  }, [open, mounted]);
-
-  const place = useCallback(() => {
-    const a = anchorRef.current;
-    const p = panelRef.current;
-    if (!a || !p) return;
-    const r = a.getBoundingClientRect();
-    const w = p.offsetWidth;
-    const h = p.offsetHeight;
-    const gap = 8;
-    const spaceBelow = window.innerHeight - r.bottom - gap;
-    const up = spaceBelow < h && r.top > spaceBelow;
-    const top = Math.round(up ? Math.max(8, r.top - h - gap) : r.bottom + gap);
-    const left = Math.round(Math.min(Math.max(8, r.left), Math.max(8, window.innerWidth - w - 8)));
-    const minW = Math.round(r.width);
-    setPos((o) => (o && o.top === top && o.left === left && o.up === up && o.minW === minW ? o : { top, left, up, minW }));
-  }, [anchorRef]);
-
-  useLayoutEffect(() => { if (mounted) place(); });
-
-  useEffect(() => {
-    if (!open) return undefined;
-    const onDown = (e) => {
-      if (panelRef.current?.contains(e.target) || anchorRef.current?.contains(e.target)) return;
-      onClose();
-    };
-    const onKey = (e) => {
-      if (e.key === 'Escape') { onClose(); anchorRef.current?.focus(); }
-    };
-    window.addEventListener('pointerdown', onDown);
-    window.addEventListener('keydown', onKey);
-    window.addEventListener('resize', place);
-    window.addEventListener('scroll', place, true);
-    return () => {
-      window.removeEventListener('pointerdown', onDown);
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener('resize', place);
-      window.removeEventListener('scroll', place, true);
-    };
-  }, [open, onClose, place, anchorRef]);
-
-  if (!mounted) return null;
-  const up = !!pos?.up;
-  return createPortal(
-    <div
-      ref={panelRef}
-      id={panelId}
-      role={role}
-      aria-label={ariaLabel}
-      className={`fixed z-[1000] ${className}`}
-      style={{
-        top: pos?.top ?? 0,
-        left: pos?.left ?? 0,
-        minWidth: matchWidth ? Math.max(pos?.minW ?? 0, 168) : undefined,
-        opacity: shown && pos ? 1 : 0,
-        transform: shown ? 'none' : `translateY(${up ? 8 : -8}px) scale(0.95)`,
-        transformOrigin: up ? 'bottom left' : 'top left',
-        transition: shown
-          ? 'opacity 180ms ease, transform 260ms cubic-bezier(0.22, 1, 0.36, 1)'
-          : 'opacity 140ms ease, transform 180ms ease-in',
-        pointerEvents: shown ? 'auto' : 'none',
-        willChange: 'opacity, transform'
-      }}
-    >
-      {children}
-    </div>,
-    document.body
-  );
-}
-
 // ── Dropdown tanggal (kalender kustom) ───────────────────────────────────────
-const MONTHS_ID = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
-const WEEKDAYS_ID = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
-const pad2 = (n) => String(n).padStart(2, '0');
-const toISO = (y, m, d) => `${y}-${pad2(m + 1)}-${pad2(d)}`;
-const parseISO = (s) => {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || '');
-  return m ? { y: +m[1], m: +m[2] - 1, d: +m[3] } : null;
-};
-const todayISO = () => {
-  const n = new Date();
-  return toISO(n.getFullYear(), n.getMonth(), n.getDate());
-};
-
-const CAL_CSS = `
-@keyframes cal-next{from{opacity:0;transform:translateX(16px)}to{opacity:1;transform:none}}
-@keyframes cal-prev{from{opacity:0;transform:translateX(-16px)}to{opacity:1;transform:none}}
-@keyframes cal-zoom{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:none}}
-.cal-next{animation:cal-next 260ms var(--ease-out)}
-.cal-prev{animation:cal-prev 260ms var(--ease-out)}
-.cal-zoom{animation:cal-zoom 220ms var(--ease-out)}
-@media (prefers-reduced-motion:reduce){.cal-next,.cal-prev,.cal-zoom{animation:none}}
-`;
-
-function DateField({ value, onChange }) {
-  const anchorRef = useRef(null);
-  const kbdRef = useRef(false);
-  const [open, setOpen] = useState(false);
-  const [mode, setMode] = useState('days'); // 'days' | 'months'
-  const [dir, setDir] = useState('none');
-  const [view, setView] = useState(() => {
-    const p = parseISO(value) || parseISO(todayISO());
-    return { y: p.y, m: p.m };
-  });
-  const [focusISO, setFocusISO] = useState(value || todayISO());
-
-  const sel = parseISO(value);
-  const today = todayISO();
-  const label = sel ? `${pad2(sel.d)}/${pad2(sel.m + 1)}/${sel.y}` : 'Semua tanggal';
-
-  const close = useCallback(() => setOpen(false), []);
-  const openPanel = (e) => {
-    if (open) { close(); return; }
-    const p = parseISO(value) || parseISO(todayISO());
-    setView({ y: p.y, m: p.m });
-    setFocusISO(value || todayISO());
-    setMode('days');
-    setDir('none');
-    kbdRef.current = e.detail === 0; // dibuka via keyboard → fokus masuk ke kalender
-    setOpen(true);
-  };
-
-  const shiftMonth = (delta) => {
-    setDir(delta > 0 ? 'next' : 'prev');
-    setView((v) => {
-      const d = new Date(v.y, v.m + delta, 1);
-      return { y: d.getFullYear(), m: d.getMonth() };
-    });
-  };
-  const shiftYear = (delta) => {
-    setDir(delta > 0 ? 'next' : 'prev');
-    setView((v) => ({ ...v, y: v.y + delta }));
-  };
-  const choose = (iso) => {
-    onChange(iso);
-    close();
-    anchorRef.current?.focus();
-  };
-
-  const cells = useMemo(() => {
-    const offset = (new Date(view.y, view.m, 1).getDay() + 6) % 7; // minggu mulai Senin
-    return Array.from({ length: 42 }, (_, i) => {
-      const d = new Date(view.y, view.m, 1 - offset + i);
-      return { iso: toISO(d.getFullYear(), d.getMonth(), d.getDate()), day: d.getDate(), out: d.getMonth() !== view.m };
-    });
-  }, [view]);
-
-  const moveFocus = (days) => {
-    const p = parseISO(focusISO);
-    const nd = new Date(p.y, p.m, p.d + days);
-    setFocusISO(toISO(nd.getFullYear(), nd.getMonth(), nd.getDate()));
-    if (nd.getMonth() !== view.m || nd.getFullYear() !== view.y) {
-      setDir(days > 0 ? 'next' : 'prev');
-      setView({ y: nd.getFullYear(), m: nd.getMonth() });
-    }
-  };
-  const onGridKey = (e) => {
-    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key];
-    if (step) { e.preventDefault(); kbdRef.current = true; moveFocus(step); }
-  };
-
-  useEffect(() => {
-    if (!open || mode !== 'days' || !kbdRef.current) return undefined;
-    let r2;
-    const r1 = requestAnimationFrame(() => {
-      r2 = requestAnimationFrame(() => document.querySelector(`[data-cal-day="${focusISO}"]`)?.focus({ preventScroll: true }));
-    });
-    return () => { cancelAnimationFrame(r1); cancelAnimationFrame(r2); };
-  }, [open, mode, focusISO, view]);
-
-  const navBtn = 'flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] transition-all duration-150 hover:bg-[var(--surface-muted)] hover:text-[var(--text-main)] active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--royal-300)]';
-
-  return (
-    <>
-      <button
-        ref={anchorRef}
-        type="button"
-        id="f-date"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-label={`Pilih tanggal, ${label}`}
-        onClick={openPanel}
-        style={{ background: PAGE_BG }}
-        className={`group relative flex min-h-12 sm:min-h-14 w-full items-center gap-3 lg:w-auto rounded-2xl px-3.5 sm:px-4 py-1.5 shadow-[var(--shadow-inset-hero)] outline-none transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[var(--shadow-inset-hero-hover)] active:translate-y-0 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[color:var(--ring-on-dark)] motion-reduce:transition-none ${open ? 'ring-2 ring-[color:var(--ring-on-dark)]' : ''}`}
-      >
-        <CalendarDays className="h-4 w-4 sm:h-5 sm:w-5 shrink-0 text-[var(--royal-600)] transition-transform duration-200 group-hover:scale-110 group-hover:-rotate-6" aria-hidden="true" />
-        <span className="text-sm sm:text-base font-semibold tabular-nums text-[var(--text-main)]">{label}</span>
-        <ChevronDown className={`ml-auto sm:ml-0 h-4 w-4 shrink-0 text-[var(--text-muted)] transition-transform duration-300 ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
-      </button>
-
-      <FloatingPanel
-        open={open}
-        anchorRef={anchorRef}
-        onClose={close}
-        role="dialog"
-        ariaLabel="Kalender"
-        className="w-[19rem] rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)] p-3 shadow-[var(--shadow-popover-lg)]"
-      >
-        <style>{CAL_CSS}</style>
-        <div className="mb-2 flex items-center justify-between">
-          <button
-            type="button"
-            onClick={() => { setDir('zoom'); setMode((m) => (m === 'days' ? 'months' : 'days')); }}
-            aria-label="Pilih bulan dan tahun"
-            className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-sm font-semibold text-[var(--text-main)] transition-all duration-150 hover:bg-[var(--surface-muted)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--royal-300)]"
-          >
-            {mode === 'days' ? `${MONTHS_ID[view.m]} ${view.y}` : view.y}
-            <ChevronDown className={`h-3.5 w-3.5 text-[var(--text-muted)] transition-transform duration-300 ${mode === 'months' ? 'rotate-180' : ''}`} aria-hidden="true" />
-          </button>
-          <div className="flex items-center gap-0.5">
-            <button type="button" aria-label={mode === 'days' ? 'Bulan sebelumnya' : 'Tahun sebelumnya'} onClick={() => (mode === 'days' ? shiftMonth(-1) : shiftYear(-1))} className={navBtn}>
-              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-            </button>
-            <button type="button" aria-label={mode === 'days' ? 'Bulan berikutnya' : 'Tahun berikutnya'} onClick={() => (mode === 'days' ? shiftMonth(1) : shiftYear(1))} className={navBtn}>
-              <ChevronRight className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-
-        <div key={`${mode}-${view.y}-${view.m}`} className={`cal-${dir}`}>
-          {mode === 'days' ? (
-            <>
-              <div className="mb-1 grid grid-cols-7 place-items-center">
-                {WEEKDAYS_ID.map((d) => (
-                  <span key={d} className="flex h-8 w-9 items-center justify-center text-[11px] font-medium text-[var(--text-muted)]">{d}</span>
-                ))}
-              </div>
-              <div role="grid" aria-label={`${MONTHS_ID[view.m]} ${view.y}`} onKeyDown={onGridKey} className="grid grid-cols-7 place-items-center gap-y-0.5">
-                {cells.map((c) => {
-                  const isSel = c.iso === value;
-                  const isToday = c.iso === today;
-                  return (
-                    <button
-                      key={c.iso}
-                      type="button"
-                      data-cal-day={c.iso}
-                      tabIndex={c.iso === focusISO ? 0 : -1}
-                      aria-pressed={isSel}
-                      aria-label={`${c.day} ${MONTHS_ID[parseISO(c.iso).m]} ${parseISO(c.iso).y}`}
-                      onClick={() => choose(c.iso)}
-                      className={`flex h-9 w-9 items-center justify-center rounded-xl text-sm tabular-nums transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--royal-300)] active:scale-90 motion-reduce:transition-none ${isSel
-                        ? 'bg-[var(--royal-600)] font-semibold text-[var(--text-inverse)] shadow-md hover:scale-105'
-                        : `${c.out ? 'text-[var(--text-muted-alt)]' : 'text-[var(--text-main)]'} hover:scale-110 hover:bg-[var(--surface-muted)] ${isToday ? 'font-semibold ring-1 ring-inset ring-[color:var(--royal-400)]' : ''}`
-                        }`}
-                    >
-                      {c.day}
-                    </button>
-                  );
-                })}
-              </div>
-            </>
-          ) : (
-            <div className="grid grid-cols-3 gap-1.5 py-1">
-              {MONTHS_ID.map((name, i) => {
-                const isSel = i === view.m;
-                return (
-                  <button
-                    key={name}
-                    type="button"
-                    onClick={() => { setDir('zoom'); setView((v) => ({ ...v, m: i })); setMode('days'); }}
-                    className={`h-11 rounded-xl text-sm transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--royal-300)] active:scale-95 motion-reduce:transition-none ${isSel ? 'bg-[var(--royal-600)] font-semibold text-[var(--text-inverse)] shadow-md' : 'text-[var(--text-main)] hover:scale-105 hover:bg-[var(--surface-muted)]'
-                      }`}
-                  >
-                    {name.slice(0, 3)}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        <div className="mt-2 flex items-center justify-between border-t border-[var(--border-default)] pt-2 text-xs font-medium">
-          <button type="button" onClick={() => choose('')} className="rounded-md px-2 py-1 text-[var(--text-muted)] transition-all duration-150 hover:bg-[var(--surface-muted)] hover:text-[var(--text-main)] active:scale-95">Hapus</button>
-          <button type="button" onClick={() => choose(todayISO())} className="rounded-md px-2 py-1 text-[var(--text-link)] transition-all duration-150 hover:bg-[var(--surface-muted)] active:scale-95">Hari ini</button>
-        </div>
-      </FloatingPanel>
-    </>
-  );
-}
-
 // ── Filter shift: indikator geser mulus antar pilihan ────────────────────────
 const SHIFT_OPTIONS = [
-  ['semua', 'Semua', '06:00–22:00'],
-  ['pagi', 'Pagi', '06:00–14:00'],
-  ['siang', 'Siang', '14:00–22:00']
+  { value: 'semua', label: 'Semua', hint: '06:00–22:00' },
+  { value: 'pagi', label: 'Pagi', hint: '06:00–14:00' },
+  { value: 'siang', label: 'Siang', hint: '14:00–22:00' }
 ];
-
-function ShiftSwitch({ value, onChange, compact = false }) {
-  const wrapRef = useRef(null);
-  const btnRefs = useRef({});
-  const [ind, setInd] = useState(null);
-  const [ready, setReady] = useState(false);
-
-  const measure = useCallback(() => {
-    const el = btnRefs.current[value];
-    if (!el) return;
-    const x = el.offsetLeft;
-    const w = el.offsetWidth;
-    setInd((prev) => {
-      // Overshoot dibatasi ~4px (padding frame = 6px) saat menuju tombol di tepi,
-      // supaya bounce tidak keluar frame. Menuju tombol tengah: bounce penuh.
-      let y1 = prev?.y1 ?? 1.35;
-      if (prev && prev.x !== x) {
-        const edge = value !== 'pagi';
-        const allowed = edge ? Math.min(0.04, 4 / Math.abs(x - prev.x)) : 0.04;
-        y1 = Math.min(1.35, 1.2 + (allowed - 0.005) / 0.22);
-      }
-      return prev && prev.x === x && prev.w === w && prev.y1 === y1 ? prev : { x, w, y1 };
-    });
-  }, [value]);
-
-  useLayoutEffect(() => {
-    measure();
-    const r = requestAnimationFrame(() => setReady(true)); // render pertama tanpa animasi
-    return () => cancelAnimationFrame(r);
-  }, [measure]);
-
-  useEffect(() => {
-    if (typeof ResizeObserver === 'undefined' || !wrapRef.current) return undefined;
-    const ro = new ResizeObserver(measure);
-    ro.observe(wrapRef.current);
-    return () => ro.disconnect();
-  }, [measure]);
-
-  return (
-    <div
-      ref={wrapRef}
-      role="group"
-      aria-label="Filter shift"
-      style={{ background: PAGE_BG }}
-      className={`relative flex w-full items-stretch gap-1 sm:inline-flex sm:w-auto shadow-[var(--shadow-inset-hero)] ${compact ? 'min-h-10 sm:min-h-11 rounded-xl p-1' : 'min-h-12 sm:min-h-14 rounded-2xl p-1.5'
-        }`}
-    >
-      <span
-        aria-hidden="true"
-        className={`absolute left-0 bg-[var(--royal-600)] shadow-[var(--shadow-indicator)] ${compact ? 'bottom-1 top-1 rounded-lg' : 'bottom-1.5 top-1.5 rounded-xl'
-          }`}
-        style={{
-          width: ind?.w ?? 0,
-          transform: `translateX(${ind?.x ?? 0}px)`,
-          opacity: ind ? 1 : 0,
-          transition: ready && !prefersReducedMotion()
-            ? `transform 420ms cubic-bezier(0.34, ${(ind?.y1 ?? 1.35).toFixed(3)}, 0.64, 1), width 420ms cubic-bezier(0.34, ${(ind?.y1 ?? 1.35).toFixed(3)}, 0.64, 1)`
-            : 'none'
-        }}
-      />
-      {SHIFT_OPTIONS.map(([val, label, hint]) => {
-        const active = value === val;
-        return (
-          <button
-            key={val}
-            ref={(el) => { btnRefs.current[val] = el; }}
-            type="button"
-            aria-pressed={active}
-            onClick={() => onChange(val)}
-            className={`relative z-10 flex min-w-0 flex-1 flex-col items-center justify-center leading-tight outline-none transition-[color,background-color,transform] duration-200 active:scale-95 focus-visible:ring-2 focus-visible:ring-[color:var(--royal-300)] motion-reduce:transition-none sm:flex-none ${compact ? 'rounded-lg px-2.5 py-1 sm:px-3.5' : 'rounded-xl px-1.5 py-1.5 sm:px-5'
-              } ${active ? 'text-[var(--text-inverse)]' : 'text-[var(--text-main)]'}`}
-          >
-            <span className={compact ? 'text-xs font-semibold' : 'text-xs sm:text-sm font-semibold'}>{label}</span>
-            {!compact && (
-              <span className={`whitespace-nowrap text-[10px] sm:text-[11px] tabular-nums transition-colors duration-200 ${active ? 'text-[color:var(--glass-text-soft)]' : 'text-[var(--text-muted-alt)]'}`}>{hint}</span>
-            )}
-          </button>
-        );
-      })}
-
-
-    </div>
-  );
-}
 
 // ── Filter shift versi mobile: dropdown (gaya sama dengan DateField) ─────────
 const SHIFT_ICONS = { semua: Clock, pagi: Sun, siang: Sunset };
@@ -622,7 +232,7 @@ function TxSearch({ value, onChange, label, placeholder }) {
         aria-hidden="true"
         className="pointer-events-none absolute left-4 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)] transition-all duration-200 group-hover:text-[var(--royal-600)] group-focus-within:scale-110 group-focus-within:text-[var(--royal-600)]"
       />
-      <input
+      <Input
         id={id}
         ref={inputRef}
         type="text"
@@ -1496,7 +1106,13 @@ export default function DashboardPage({
                     {/* Mobile & tablet: dropdown ringkas. Desktop (lg+): segmented switch. */}
                     <ShiftDropdown className="lg:hidden" value={selectedShift} onChange={setSelectedShift} />
                     <div className="hidden lg:block">
-                      <ShiftSwitch value={selectedShift} onChange={setSelectedShift} />
+                      <SegmentedControl
+                        ariaLabel="Filter shift"
+                        options={SHIFT_OPTIONS}
+                        value={selectedShift}
+                        onChange={setSelectedShift}
+                        className="sm:inline-flex sm:w-auto"
+                      />
                     </div>
                   </>
                 ) : (

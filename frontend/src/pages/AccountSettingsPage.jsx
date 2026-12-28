@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Input } from '../components/ui';
 import {
   AtSign,
   Check,
@@ -613,7 +614,7 @@ export default function AccountSettingsPage({ currentUser, onUserUpdated }) {
                   errorText={errors.name}
                   errorId="account-fullname-error"
                 >
-                  <input
+                  <Input
                     id="account-fullname"
                     type="text"
                     value={name}
@@ -634,7 +635,7 @@ export default function AccountSettingsPage({ currentUser, onUserUpdated }) {
                   errorText={errors.username}
                   errorId="account-username-error"
                 >
-                  <input
+                  <Input
                     id="account-username"
                     type="text"
                     value={username}
@@ -658,7 +659,7 @@ export default function AccountSettingsPage({ currentUser, onUserUpdated }) {
                   text="Email notifikasi owner"
                   hint="Notifikasi otomatis dikirim ke email ini setiap kali karyawan menutup sesi shift."
                 >
-                  <input
+                  <Input
                     id="account-owner-email"
                     type="email"
                     value="hamidizzudinalfitroh04@gmail.com"
@@ -681,7 +682,7 @@ export default function AccountSettingsPage({ currentUser, onUserUpdated }) {
                 errorId="account-password-error"
               >
                 <div className="relative">
-                  <input
+                  <Input
                     id="account-password"
                     type={showPassword ? 'text' : 'password'}
                     value={password}

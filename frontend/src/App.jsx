@@ -11,7 +11,10 @@ import Scrollbar from './components/Scrollbar';
 import TopLoadingBar from './components/TopLoadingBar';
 import LoginPage from './pages/LoginPage';
 import RelogPage from './pages/RelogPage';
-import { ExportModal } from './pages/HistoryPage';
+
+const ExportModal = lazy(() =>
+  import('./pages/HistoryPage').then((m) => ({ default: m.ExportModal }))
+);
 
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const TransactionFormPage = lazy(() => import('./pages/TransactionFormPage'));
@@ -1117,15 +1120,17 @@ function MainApp() {
       )}
 
       {/* MODAL EKSPOR DATA DARI HEADER */}
-      <ExportModal
-        open={headerExportOpen}
-        onClose={() => setHeaderExportOpen(false)}
-        transactions={transactions}
-        viewRows={isOwner ? transactions : activeTransactions}
-        viewDetail={isOwner ? 'Semua transaksi' : 'Transaksi aktif'}
-        viewSlug="rekap-kas-esbe"
-        defaultDay={selectedDate || new Date().toLocaleDateString('sv-SE')}
-      />
+      <Suspense fallback={null}>
+        <ExportModal
+          open={headerExportOpen}
+          onClose={() => setHeaderExportOpen(false)}
+          transactions={transactions}
+          viewRows={isOwner ? transactions : activeTransactions}
+          viewDetail={isOwner ? 'Semua transaksi' : 'Transaksi aktif'}
+          viewSlug="rekap-kas-esbe"
+          defaultDay={selectedDate || new Date().toLocaleDateString('sv-SE')}
+        />
+      </Suspense>
 
       {/* MODAL NOTIFIKASI OWNER */}
       {isOwner && (
