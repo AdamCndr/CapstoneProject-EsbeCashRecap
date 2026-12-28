@@ -124,7 +124,6 @@ const getSavedPage = () => {
 };
 
 const SESSION_ACTIVE_KEY = 'esbe_session_active';
-const CLEAN_RELOAD_KEY = 'esbe_clean_reload';
 
 function getInitialAuthState() {
   try {
@@ -134,16 +133,14 @@ function getInitialAuthState() {
     if (!parsed) return { user: null, relogUser: null };
 
     const isTabSessionActive = sessionStorage.getItem(SESSION_ACTIVE_KEY) === 'true';
-    const isCleanReload = sessionStorage.getItem(CLEAN_RELOAD_KEY) === '1';
-    sessionStorage.removeItem(CLEAN_RELOAD_KEY);
-    if (isTabSessionActive && isCleanReload) {
+    if (isTabSessionActive) {
       if (!USE_MOCK && !getStoredToken()) {
         return { user: null, relogUser: null };
       }
       return { user: parsed, relogUser: null };
     }
 
-    // Browser/tab tertutup tiba-tiba tanpa logout: paksa relog dan hapus token lama
+    // Browser/tab baru tanpa sessionStorage aktif: arahkan ke relog
     if (!USE_MOCK) {
       setStoredToken(null);
     }
@@ -161,22 +158,6 @@ function MainApp() {
   const [initialAuth] = useState(getInitialAuthState);
   const [currentUser, setCurrentUser] = useState(initialAuth.user);
   const [relogUser, setRelogUser] = useState(initialAuth.relogUser);
-
-  // Tandai reload normal saat user masih login
-  useEffect(() => {
-    if (!currentUser) return;
-    const handlePageHide = () => {
-      try {
-        sessionStorage.setItem(CLEAN_RELOAD_KEY, '1');
-      } catch {
-        /* abaikan */
-      }
-    };
-    window.addEventListener('pagehide', handlePageHide);
-    return () => {
-      window.removeEventListener('pagehide', handlePageHide);
-    };
-  }, [currentUser]);
 
   // 2. Navigasi Halaman Aktif diturunkan dari URL saat sudah login
   const currentPage = currentUser
@@ -364,10 +345,9 @@ function MainApp() {
       const cache = readProofCache();
       setTransactions(
         rows.map((row) => {
-          const cached =
-            cache[String(row.transaction_id)] ||
-            cache[String(row.payment_proof_id)] ||
-            '';
+          const cached = row.payment_proof_id
+            ? cache[`proof:${row.payment_proof_id}`] || cache[`tx:${row.transaction_id}`] || ''
+            : cache[`tx:${row.transaction_id}`] || '';
           const mapped = mapBackendTransactionToUi(row, cached);
           const cachedCat = getCategoryFromCache(row.transaction_id);
           if (cachedCat) mapped.category = cachedCat;
@@ -645,9 +625,9 @@ function MainApp() {
       const savedRow = res?.data?.transaction || res?.transaction;
       if (savedRow) {
         if (newTrxData.proofUrl) {
-          saveProofToCache(savedRow.transaction_id, newTrxData.proofUrl);
+          saveProofToCache(`tx:${savedRow.transaction_id}`, newTrxData.proofUrl);
           if (savedRow.payment_proof_id) {
-            saveProofToCache(savedRow.payment_proof_id, newTrxData.proofUrl);
+            saveProofToCache(`proof:${savedRow.payment_proof_id}`, newTrxData.proofUrl);
           }
         }
         const mapped = mapBackendTransactionToUi(savedRow, newTrxData.proofUrl || '');

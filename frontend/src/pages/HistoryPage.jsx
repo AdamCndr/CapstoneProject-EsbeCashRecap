@@ -1865,7 +1865,17 @@ export default function HistoryPage({
 
                     <Collapsible open={isOpen}>
                       {() => {
-                        const list = folder.transactions || [];
+                        const txById = new Map((transactions || []).map((tx) => [tx.id, tx]));
+                        const list = (folder.transactions || []).map((item) => {
+                          const live = txById.get(item.id);
+                          if (!live) return item;
+                          return {
+                            ...item,
+                            paymentProofId: live.paymentProofId,
+                            hasProof: live.hasProof,
+                            proofUrl: live.paymentProofId ? (live.proofUrl || item.proofUrl || '') : '',
+                          };
+                        });
                         const sort = detailSorts[folder.id] ?? DEFAULT_DETAIL_SORT;
                         const rows = sortDetailRows(list, sort);
                         const statChip =

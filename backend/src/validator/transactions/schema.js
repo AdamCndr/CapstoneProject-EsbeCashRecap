@@ -33,12 +33,9 @@ export const ExtractTransactionMetadataSchema = Joi.object({
  * - external_trx_id: TIDAK BOLEH ada untuk tunai
  */
 export const CashTransactionSchema = Joi.object({
-  title: Joi.string().trim().min(1).max(255).required().messages({
+  title: Joi.string().trim().max(255).allow('').optional().default('').messages({
     'string.base': 'Judul transaksi harus berupa teks',
-    'string.empty': 'Judul transaksi tidak boleh kosong',
-    'string.min': 'Judul transaksi tidak boleh kosong',
     'string.max': 'Judul transaksi maksimal 255 karakter',
-    'any.required': 'Judul transaksi wajib diisi',
   }),
   transaction_type: Joi.string().valid('pemasukan', 'pengeluaran').required().messages({
     'any.only': 'Tipe transaksi harus bernilai pemasukan atau pengeluaran',
@@ -99,12 +96,9 @@ export const CashTransactionSchema = Joi.object({
  * - Untuk non-tunai: wajib ada payment_proof_id ATAU is_manual_input = true
  */
 export const ConfirmTransactionSchema = Joi.object({
-  title: Joi.string().trim().min(1).max(255).required().messages({
+  title: Joi.string().trim().max(255).allow('').optional().default('').messages({
     'string.base': 'Judul transaksi harus berupa teks',
-    'string.empty': 'Judul transaksi tidak boleh kosong',
-    'string.min': 'Judul transaksi tidak boleh kosong',
     'string.max': 'Judul transaksi maksimal 255 karakter',
-    'any.required': 'Judul transaksi wajib diisi',
   }),
   transaction_type: Joi.string().valid('pemasukan', 'pengeluaran').required().messages({
     'any.only': 'Tipe transaksi harus bernilai pemasukan atau pengeluaran',
@@ -186,8 +180,8 @@ export const ConfirmTransactionSchema = Joi.object({
  * Schema PATCH /transactions/{id} — update sebagian field (owner only).
  */
 export const UpdateTransactionSchema = Joi.object({
-  title: Joi.string().trim().min(1).max(255).optional().messages({
-    'string.empty': 'Judul transaksi tidak boleh kosong',
+  title: Joi.string().trim().max(255).allow('').optional().messages({
+    'string.base': 'Judul transaksi harus berupa teks',
     'string.max': 'Judul transaksi maksimal 255 karakter',
   }),
   transaction_type: Joi.string().valid('pemasukan', 'pengeluaran').optional().messages({

@@ -70,8 +70,8 @@ const DETAIL_COLUMNS = [
   {
     key: 'kategori',
     label: 'Kategori',
-    text: (t) => t.category || (t.type === 'pengeluaran' ? 'Pengeluaran' : 'Umum'),
-    sort: (t) => (t.category || (t.type === 'pengeluaran' ? 'Pengeluaran' : 'Umum')).toLowerCase(),
+    text: (t) => (t.type === 'pengeluaran' ? '-' : (t.category || 'Umum')),
+    sort: (t) => (t.type === 'pengeluaran' ? '' : (t.category || 'Umum')).toLowerCase(),
   },
   {
     key: 'shift',
@@ -137,9 +137,9 @@ function ShiftDropdown({ value, onChange, className = '' }) {
   const id = useId();
   const btnRef = useRef(null);
   const [open, setOpen] = useState(false);
-  const selIdx = Math.max(0, SHIFT_OPTIONS.findIndex(([v]) => v === value));
+  const selIdx = Math.max(0, SHIFT_OPTIONS.findIndex((o) => o.value === value));
   const [active, setActive] = useState(selIdx);
-  const [, curLabel, curHint] = SHIFT_OPTIONS[selIdx];
+  const { label: curLabel, hint: curHint } = SHIFT_OPTIONS[selIdx];
   const CurIcon = SHIFT_ICONS[value] || Clock;
 
   const close = useCallback(() => setOpen(false), []);
@@ -156,7 +156,7 @@ function ShiftDropdown({ value, onChange, className = '' }) {
     else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((i) => Math.max(0, i - 1)); }
     else if (e.key === 'Home') { e.preventDefault(); setActive(0); }
     else if (e.key === 'End') { e.preventDefault(); setActive(last); }
-    else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(SHIFT_OPTIONS[active][0]); }
+    else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(SHIFT_OPTIONS[active].value); }
     else if (e.key === 'Tab') close();
   };
 
@@ -192,7 +192,7 @@ function ShiftDropdown({ value, onChange, className = '' }) {
         className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] p-1 shadow-[var(--shadow-popover-md)]"
       >
         <ul id={`${id}-list`} role="listbox" aria-label="Filter shift">
-          {SHIFT_OPTIONS.map(([val, label, hint], i) => {
+          {SHIFT_OPTIONS.map(({ value: val, label, hint }, i) => {
             const isSel = val === value;
             const Icon = SHIFT_ICONS[val] || Clock;
             return (
@@ -964,7 +964,7 @@ export default function DashboardPage({
   const kategoriRows = useMemo(() => {
     const map = {};
     keluar.forEach((t) => {
-      const k = t.category || 'Lainnya';
+      const k = (t.notes || '').trim() || (t.title || '').trim() || 'Pengeluaran';
       map[k] = (map[k] || 0) + Number(t.amount || 0);
     });
     const sorted = Object.entries(map)
@@ -1044,13 +1044,24 @@ export default function DashboardPage({
     const area = (arr) =>
       arr.length > 1 ? `${sm(arr)}L${arr[arr.length - 1][0]},${y1}L${arr[0][0]},${y1}Z` : '';
 
-    // Label waktu dijarangkan supaya tidak bertabrakan
-    const n = timeLabels.length;
-    const maxLabels = Math.max(2, Math.floor((x1 - x0) / 64));
-    const step = Math.max(1, Math.ceil(n / maxLabels));
-    const lastShown = Math.floor((n - 1) / step) * step;
-    const showLast = n - 1 - lastShown >= step / 2;
-    const xLabels = timeLabels.filter((_, i) => i % step === 0 || (i === n - 1 && showLast));
+    // Label waktu dijarangkan berdasarkan jarak piksel aktual (bukan hanya index) agar tidak bertumpuk
+    const MIN_LABEL_GAP = W < 480 ? 48 : 58;
+    const xLabels = [];
+    const lastLabel = timeLabels[timeLabels.length - 1];
+    for (let i = 0; i < timeLabels.length; i += 1) {
+      const lbl = timeLabels[i];
+      const prev = xLabels[xLabels.length - 1];
+      if (!prev) {
+        xLabels.push(lbl);
+        continue;
+      }
+      const isLast = i === timeLabels.length - 1;
+      const farFromPrev = lbl.x - prev.x >= MIN_LABEL_GAP;
+      const farFromLast = isLast || lastLabel.x - lbl.x >= MIN_LABEL_GAP;
+      if (farFromPrev && farFromLast) {
+        xLabels.push(lbl);
+      }
+    }
 
     return {
       scaleMax,
@@ -1271,12 +1282,15 @@ export default function DashboardPage({
               const a = ai !== null ? pts[ai] : null;
               const showDots = pts.length <= 24;
               const tipW = 196;
-              const tipH = 72;
+              const tipH = 98;
               const onLeftHalf = a ? a.x < (x0 + x1) / 2 : true;
               const tipX = a ? (onLeftHalf ? Math.min(a.x + 14, W - tipW) : Math.max(a.x - 14 - tipW, 0)) : 0;
               const tipY = a ? Math.min(Math.max((a.yi + a.ye) / 2 - tipH / 2, y0), y1 - tipH) : 0;
               const rawTitle = a?.item?.title || a?.item?.id || '';
               const tipTitle = rawTitle.length > 20 ? `${rawTitle.slice(0, 19)}…` : rawTitle;
+              const tipMasuk = a?.item?.type === 'pemasukan' ? Number(a.item?.amount || 0) : 0;
+              const tipKeluar = a?.item?.type === 'pengeluaran' ? Number(a.item?.amount || 0) : 0;
+              const tipTotal = a ? a.inc - a.exp : 0;
               const fade = (extra) => ({ opacity: ready ? 1 : 0, transition: `opacity 600ms ease-out ${chartDelay + extra}ms` });
 
               return (
@@ -1397,8 +1411,11 @@ export default function DashboardPage({
                               }
                             }}
                           >
-                            <circle cx={p.x} cy={p.ye} r={on ? 5.5 : 3.5} fill={on ? 'var(--surface-card)' : 'var(--cash-out)'} stroke="var(--cash-out)" strokeWidth={on ? 2.5 : 0} />
-                            <circle cx={p.x} cy={p.yi} r={on ? 5.5 : 3.5} fill={on ? 'var(--surface-card)' : 'var(--royal-600)'} stroke="var(--royal-600)" strokeWidth={on ? 2.5 : 0} />
+                            {p.item?.type === 'pengeluaran' ? (
+                              <circle cx={p.x} cy={p.ye} r={on ? 5.5 : 3.5} fill={on ? 'var(--surface-card)' : 'var(--cash-out)'} stroke="var(--cash-out)" strokeWidth={on ? 2.5 : 0} />
+                            ) : (
+                              <circle cx={p.x} cy={p.yi} r={on ? 5.5 : 3.5} fill={on ? 'var(--surface-card)' : 'var(--royal-600)'} stroke="var(--royal-600)" strokeWidth={on ? 2.5 : 0} />
+                            )}
                           </g>
                         );
                       })}
@@ -1419,10 +1436,13 @@ export default function DashboardPage({
                         </text>
                         <circle cx="17" cy="42" r="3.5" fill="var(--royal-600)" />
                         <text x="28" y="46" fontSize="12" fill="var(--text-muted)">Masuk</text>
-                        <text x={tipW - 14} y="46" fontSize="13" fontWeight="600" fill="var(--text-main)" textAnchor="end">{rp(a.inc)}</text>
+                        <text x={tipW - 14} y="46" fontSize="13" fontWeight="600" fill="var(--text-main)" textAnchor="end">{rp(tipMasuk)}</text>
                         <circle cx="17" cy="60" r="3.5" fill="var(--cash-out)" />
                         <text x="28" y="64" fontSize="12" fill="var(--text-muted)">Keluar</text>
-                        <text x={tipW - 14} y="64" fontSize="13" fontWeight="600" fill="var(--text-main)" textAnchor="end">{rp(a.exp)}</text>
+                        <text x={tipW - 14} y="64" fontSize="13" fontWeight="600" fill="var(--text-main)" textAnchor="end">{rp(tipKeluar)}</text>
+                        <line x1="14" x2={tipW - 14} y1="72" y2="72" stroke="var(--border-subtle)" />
+                        <text x="14" y="88" fontSize="12" fontWeight="600" fill="var(--text-muted)">Total</text>
+                        <text x={tipW - 14} y="88" fontSize="13" fontWeight="700" fill="var(--text-main)" textAnchor="end">{tipTotal < 0 ? `−${rp(Math.abs(tipTotal))}` : rp(tipTotal)}</text>
                       </g>
                     )}
 

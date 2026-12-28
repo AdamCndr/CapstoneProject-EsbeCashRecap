@@ -291,6 +291,7 @@ const DEFAULT_CATEGORY_OPTIONS = [
   'jilid',
   'ATK',
   'Materai',
+  'Lain - lain',
 ];
 
 const PROOF_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -1142,7 +1143,7 @@ export default function OcrConfirmationPage({
                   </p>
                 </div>
                 <p className="mt-2 break-words text-[clamp(1.125rem,1.8vw,1.75rem)] font-semibold tabular-nums tracking-tight">
-                  {hasAmount ? formatRupiah(amountNumber) : 'Rp â€”'}
+                  {hasAmount ? formatRupiah(amountNumber) : 'Rp —'}
                 </p>
                 <div className="mt-auto pt-3 flex justify-between gap-3 text-xs tabular-nums text-[color:var(--glass-text-soft)]">
                   <span className="flex min-w-0 items-center gap-1">
@@ -1266,7 +1267,7 @@ export default function OcrConfirmationPage({
               <div className="group grid place-items-center gap-3 py-10 text-center sm:py-16">
                 <ImageOff className={`h-6 w-6 text-[var(--text-muted)] ${ICON_HOVER}`} aria-hidden="true" />
                 <p className="text-[13px] font-medium text-[var(--text-main)] sm:text-sm">
-                  {uploading ? 'Sedang membaca bukti dengan OCRâ€¦' : 'Belum ada foto bukti'}
+                  {uploading ? 'Sedang membaca bukti dengan OCR…' : 'Belum ada foto bukti'}
                 </p>
                 {!uploading && (
                   <button
@@ -1406,7 +1407,7 @@ export default function OcrConfirmationPage({
                   Kategori
                 </label>
                 <div className="flex items-center gap-2">
-                  <GlowField className="min-w-0 flex-1">
+                  <GlowField className="min-w-0 flex-1 has-[[aria-expanded='true']]:z-40">
                     <CategorySelect
                       id="ocr-category"
                       ariaLabel="Kategori"
@@ -1430,7 +1431,7 @@ export default function OcrConfirmationPage({
                 </div>
                 {extraCategories.map((catVal, idx) => (
                   <div key={idx} className="cat-row mt-2 flex items-center gap-2">
-                    <GlowField className="min-w-0 flex-1">
+                    <GlowField className="min-w-0 flex-1 has-[[aria-expanded='true']]:z-40">
                       <CategorySelect
                         ariaLabel={`Kategori tambahan ${idx + 1}`}
                         value={catVal}
@@ -1492,7 +1493,7 @@ export default function OcrConfirmationPage({
                 lockHint={uploading ? 'Tunggu hingga bukti selesai diproses' : undefined}
                 label={isDuplicate ? 'Simpan dengan tanda Perlu ditinjau' : 'Konfirmasi dan simpan'}
               />
-              {onCancel && (
+              {editingId && (
                 <GlowField press className="sm:shrink-0">
                   <button
                     type="button"
@@ -1697,7 +1698,7 @@ export default function OcrConfirmationPage({
             )}
             <p role="status" className="flex items-center justify-center gap-2 py-1 text-center text-xs font-medium text-[var(--royal-600)]">
               <ScanText className="h-4 w-4 animate-pulse" aria-hidden="true" />
-              Sedang membaca bukti dengan OCRâ€¦
+              Sedang membaca bukti dengan OCR…
             </p>
           </div>
         ) : proofData ? (

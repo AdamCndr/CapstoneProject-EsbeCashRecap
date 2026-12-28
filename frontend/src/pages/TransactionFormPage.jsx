@@ -228,7 +228,8 @@ const DEFAULT_CATEGORY_OPTIONS = [
   { value: 'Print Warna', label: 'Print Warna' },
   { value: 'jilid', label: 'jilid' },
   { value: 'ATK', label: 'ATK' },
-  { value: 'Materai', label: 'Materai' }
+  { value: 'Materai', label: 'Materai' },
+  { value: 'Lain - lain', label: 'Lain - lain' }
 ];
 
 const TYPE_OPTIONS = [
@@ -269,7 +270,7 @@ function LiveClock() {
     <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs sm:text-base text-[color:var(--glass-text-soft)] tabular-nums">
       <Icon className="w-3.5 h-3.5 sm:w-5 sm:h-5 text-[var(--text-inverse)]" aria-hidden="true" />
       <span>{date}</span>
-      <span aria-hidden="true" className="hidden sm:inline text-[color:var(--glass-text-dim)]">Â·</span>
+      <span aria-hidden="true" className="hidden sm:inline text-[color:var(--glass-text-dim)]">·</span>
       <time dateTime={now.toISOString()} className="whitespace-nowrap">
         {time} {tz}
       </time>
@@ -904,7 +905,7 @@ export default function TransactionFormPage({
 
     const allCategories = [form.category, ...extraCategories].filter(Boolean);
     const newTrx = {
-      title: isExpense ? form.notes.trim() || 'Pengeluaran kas' : form.title.trim() || allCategories.join(', ') || 'Transaksi Tunai',
+      title: isExpense ? form.notes.trim() || 'Pengeluaran kas' : form.title.trim(),
       type: form.type,
       category: isExpense ? 'Pengeluaran' : allCategories.join(', ') || form.category,
       paymentMethod: form.paymentMethod,
@@ -931,11 +932,12 @@ export default function TransactionFormPage({
       });
       setErrors({});
       setSaved(true);
+      const titleLabel = newTrx.title ? ` "${newTrx.title}"` : '';
       showFeedback({
         type: 'success',
         message: editingId
-          ? `Perubahan transaksi "${newTrx.title}" (${rp(newTrx.amount)}) berhasil disimpan!`
-          : `Transaksi "${newTrx.title}" (${rp(newTrx.amount)}) berhasil disimpan ke rekap!`
+          ? `Perubahan transaksi${titleLabel} (${rp(newTrx.amount)}) berhasil disimpan!`
+          : `Transaksi${titleLabel} (${rp(newTrx.amount)}) berhasil disimpan ke rekap!`
       });
     } catch (err) {
       showFeedback({
@@ -1044,7 +1046,7 @@ export default function TransactionFormPage({
                 </div>
                 <p className="mt-1.5 flex items-center gap-1 text-xs text-[color:var(--glass-text-soft)]">
                   <TypeIcon className={`h-3.5 w-3.5 ${ICON_HOVER}`} aria-hidden="true" />
-                  {isExpense ? 'Pengeluaran kas' : 'Pemasukan kas'} Â· {requiredDone}/{requiredTotal} wajib
+                  {isExpense ? 'Pengeluaran kas' : 'Pemasukan kas'} · {requiredDone}/{requiredTotal} wajib
                 </p>
               </div>
             </div>
@@ -1065,7 +1067,7 @@ export default function TransactionFormPage({
               </p>
               <p className="mt-auto pt-3 text-xs text-[color:var(--glass-text-soft)] tabular-nums">
                 {recap.latest[0]
-                  ? `${recap.latest[0].type === 'pengeluaran' ? 'Pengeluaran' : 'Pemasukan'} Â· ${recap.latest[0].time || '--:--'} WIB`
+                  ? `${recap.latest[0].type === 'pengeluaran' ? 'Pengeluaran' : 'Pemasukan'} · ${recap.latest[0].time || '--:--'} WIB`
                   : 'Belum ada transaksi di shift ini'}
               </p>
             </div>
@@ -1086,7 +1088,7 @@ export default function TransactionFormPage({
               </p>
               <p className="mt-auto pt-3 flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-[color:var(--glass-text-soft)] tabular-nums">
                 <span>Masuk {rp(recap.income)}</span>
-                <span>Â·</span>
+                <span>·</span>
                 <span>Keluar {rp(recap.expense)}</span>
               </p>
             </div>
@@ -1418,20 +1420,28 @@ export default function TransactionFormPage({
                           <Dir className="h-4 w-4" aria-hidden="true" />
                         </span>
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[13px] font-medium text-[var(--text-main)] sm:text-sm">
-                            {out ? 'Pengeluaran' : (t.title || '-')}
-                          </span>
-                          <span className="mt-0.5 block text-xs text-[var(--text-muted)]">
-                            {t.category || 'Lain-lain'}
-                          </span>
-                          {t.notes && (
+                          {out ? (
+                            <span className="block truncate text-[13px] font-medium text-[var(--text-main)] sm:text-sm">
+                              {(t.notes || '').trim() || t.title || 'Pengeluaran'}
+                            </span>
+                          ) : t.title ? (
+                            <span className="block truncate text-[13px] font-medium text-[var(--text-main)] sm:text-sm">
+                              {t.title}
+                            </span>
+                          ) : null}
+                          {!out && (
+                            <span className="mt-0.5 block text-xs text-[var(--text-muted)]">
+                              {t.category || 'Lain-lain'}
+                            </span>
+                          )}
+                          {!out && t.notes && (
                             <span className="mt-0.5 block text-xs text-[var(--text-muted)]">
                               {t.notes}
                             </span>
                           )}
                           <span className="mt-0.5 block text-[11px] tabular-nums text-[var(--text-muted)]">
                             {t.time}
-                            {method ? ` Â· ${method.label}` : ''}
+                            {method ? ` · ${method.label}` : ''}
                           </span>
                         </span>
                         <div className="flex shrink-0 flex-col items-end gap-1.5">
@@ -1439,7 +1449,7 @@ export default function TransactionFormPage({
                             className={`text-[13px] font-semibold tabular-nums sm:text-sm ${out ? 'text-[var(--cash-out)]' : 'text-[var(--cash-in)]'
                               }`}
                           >
-                            {out ? 'âˆ’' : '+'}
+                            {out ? '−' : '+'}
                             {rp(t.amount)}
                           </span>
                           <div className="flex items-center gap-1">

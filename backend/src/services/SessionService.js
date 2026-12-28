@@ -216,78 +216,9 @@ class SessionService {
 
       const normalized = normalizeSessionRow(fullRes.rows[0]);
 
-      const recapRes = await client.query(
-        `SELECT
-           COALESCE(SUM(CASE WHEN t.transaction_type = 'pemasukan' THEN t.amount ELSE 0 END), 0) AS total_income,
-           COALESCE(SUM(CASE WHEN t.transaction_type = 'pengeluaran' THEN t.amount ELSE 0 END), 0) AS total_expense,
-           COUNT(*)::int AS transaction_count
-         FROM transaction t
-         LEFT JOIN shift_types st ON st.shift_type_id = t.shift_type_id
-         WHERE LOWER(COALESCE(st.shift_name, '')) = $1
-           AND (t.created_at AT TIME ZONE 'UTC') >= $2
-           AND (t.created_at AT TIME ZONE 'UTC') <= COALESCE($3::timestamptz, NOW())
-           AND t.transaction_status = 'terkonfirmasi'`,
-        [normalized.shift, normalized.started_at, normalized.ended_at],
-      );
-
-      const recapRow = recapRes.rows[0] || {};
-      const totalIncome = Number(recapRow.total_income || 0);
-      const totalExpense = Number(recapRow.total_expense || 0);
-      const netCash = totalIncome - totalExpense;
-      const transactionCount = Number(recapRow.transaction_count || 0);
-
-      if (transactionCount > 0) {
-        await this._ensureNotificationsTable((sql, params) => client.query(sql, params));
-        await client.query(
-          `DELETE FROM owner_notifications WHERE shift = $1 AND trx_date = $2::date`,
-          [normalized.shift, normalized.trx_date],
-        );
-        await client.query(
-          `INSERT INTO owner_notifications
-             (shift_session_id, shift, trx_date, employee_name, total_income, total_expense, net_cash, transaction_count)
-           VALUES ($1, $2, $3::date, $4, $5, $6, $7, $8)`,
-          [
-            normalized.id,
-            normalized.shift,
-            normalized.trx_date,
-            normalized.employee_name || normalized.employee_username || 'Karyawan',
-            totalIncome,
-            totalExpense,
-            netCash,
-            transactionCount,
-          ],
-        );
-      }
-
       await client.query('COMMIT');
 
-      if (transactionCount > 0) {
-        try {
-          await this._emailService.sendShiftClosedNotification({
-            to: config.owner.email,
-            shift: normalized.shift,
-            trxDate: normalized.trx_date,
-            employeeName: normalized.employee_name || normalized.employee_username || 'Karyawan',
-            totalIncome,
-            totalExpense,
-            netCash,
-            transactionCount,
-            appUrl: config.server.frontendUrl,
-          });
-        } catch (err) {
-          console.error('[SessionService] Gagal mengirim email notifikasi tutup sesi:', err.message);
-        }
-      }
-
-      return {
-        ...normalized,
-        recap: {
-          total_income: totalIncome,
-          total_expense: totalExpense,
-          net_cash: netCash,
-          transaction_count: transactionCount,
-        },
-      };
+      return normalized;
     } catch (err) {
       await client.query('ROLLBACK');
       throw err;
@@ -374,6 +305,7 @@ class SessionService {
       );
 
       const normalized = normalizeSessionRow(fullRes.rows[0]);
+      const closedDateWib = getTodayWibDateString();
 
       const recapRes = await client.query(
         `SELECT
@@ -385,7 +317,7 @@ class SessionService {
          WHERE LOWER(COALESCE(st.shift_name, '')) = $1
            AND (t.created_at AT TIME ZONE 'UTC') >= $2
            AND (t.created_at AT TIME ZONE 'UTC') <= COALESCE($3::timestamptz, NOW())
-           AND t.transaction_status = 'terkonfirmasi'`,
+           AND t.transaction_status NOT IN ('ditolak', 'cancelled')`,
         [normalized.shift, normalized.started_at, normalized.ended_at],
       );
 
@@ -399,7 +331,7 @@ class SessionService {
         await this._ensureNotificationsTable((sql, params) => client.query(sql, params));
         await client.query(
           `DELETE FROM owner_notifications WHERE shift = $1 AND trx_date = $2::date`,
-          [normalized.shift, normalized.trx_date],
+          [normalized.shift, closedDateWib],
         );
         await client.query(
           `INSERT INTO owner_notifications
@@ -408,7 +340,7 @@ class SessionService {
           [
             normalized.id,
             normalized.shift,
-            normalized.trx_date,
+            closedDateWib,
             normalized.employee_name || normalized.employee_username || 'Karyawan',
             totalIncome,
             totalExpense,
@@ -425,7 +357,7 @@ class SessionService {
           await this._emailService.sendShiftClosedNotification({
             to: config.owner.email,
             shift: normalized.shift,
-            trxDate: normalized.trx_date,
+            trxDate: closedDateWib,
             employeeName: normalized.employee_name || normalized.employee_username || 'Karyawan',
             totalIncome,
             totalExpense,

@@ -13,6 +13,17 @@ function getTodayWibDateString() {
 }
 
 /**
+ * SQL condition matching a transaction to targetDate ($1) either by its receipt
+ * transaction_date or by the WIB calendar date when it was saved (created_at).
+ */
+const TX_ON_DATE_FILTER = `
+  (
+    t.transaction_date = $1::date
+    OR ((t.created_at AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Jakarta')::date = $1::date
+  )
+`;
+
+/**
  * SQL condition excluding transactions from closed shift_sessions so the active
  * dashboard resets to empty once a shift session ends (history remains in /recap).
  */
@@ -63,7 +74,7 @@ class DashboardService {
         COUNT(*) AS transaction_count
       FROM transaction t
       WHERE t.transaction_status = 'terkonfirmasi'
-        AND t.transaction_date = $1::date
+        AND ${TX_ON_DATE_FILTER}
         AND ${OPEN_SESSION_TX_FILTER}
     `;
 
@@ -79,7 +90,7 @@ class DashboardService {
       LEFT JOIN transaction t
         ON t.shift_type_id = st.shift_type_id
         AND t.transaction_status = 'terkonfirmasi'
-        AND t.transaction_date = $1::date
+        AND ${TX_ON_DATE_FILTER}
         AND ${OPEN_SESSION_TX_FILTER}
       GROUP BY st.shift_type_id, st.shift_name
       ORDER BY st.shift_type_id ASC
@@ -97,7 +108,7 @@ class DashboardService {
       LEFT JOIN transaction t
         ON t.payment_method_id = pm.payment_method_id
         AND t.transaction_status = 'terkonfirmasi'
-        AND t.transaction_date = $1::date
+        AND ${TX_ON_DATE_FILTER}
         AND ${OPEN_SESSION_TX_FILTER}
       GROUP BY pm.payment_method_id, pm.method_code
       ORDER BY pm.payment_method_id ASC

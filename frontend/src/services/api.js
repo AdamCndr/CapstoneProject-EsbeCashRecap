@@ -191,6 +191,7 @@ export const CATEGORY_ID_BY_NAME = {
   Perlengkapan: 3,
   Maintenance: 4,
   'Lain-lain': 5,
+  'Lain - lain': 5,
 };
 
 function normalizeDateString(value) {
@@ -233,12 +234,13 @@ export function mapBackendTransactionToUi(row, cachedProofUrl = '') {
   const paymentProofId = row.payment_proof_id ?? row.paymentProofId ?? null;
   const status = row.transaction_status || row.status || 'terkonfirmasi';
 
+  const type = row.transaction_type || row.type || 'pemasukan';
   return {
     id: uiId,
     transactionId: rawNumericId,
     title: row.title || '',
-    type: row.transaction_type || row.type || 'pemasukan',
-    category: row.category_name || row.category || 'Lain-lain',
+    type,
+    category: type === 'pengeluaran' ? '' : (row.category_name || row.category || 'Lain-lain'),
     categoryId: row.category_id ?? null,
     paymentMethod: String(row.payment_method || row.paymentMethod || 'tunai').toLowerCase(),
     shift: String(row.shift_name || row.shift || 'pagi').toLowerCase(),
